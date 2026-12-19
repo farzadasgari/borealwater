@@ -1,3 +1,5 @@
+"""The analysis grid: a north-up raster in a projected CRS around one site."""
+
 from __future__ import annotations
 
 import hashlib
