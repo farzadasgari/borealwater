@@ -1,5 +1,6 @@
 import math
 from dataclasses import dataclass
+from pyproj import Transformer
 
 #: UTM zone 35N covers all of Estonia; other regions pass their own EPSG code.
 DEFAULT_EPSG = 32635
@@ -36,3 +37,14 @@ class Grid:
             ),
             res,
         )
+
+    @classmethod
+    def from_lonlat_bbox(
+        cls,
+        bbox: tuple[float, float, float, float],
+        res: float,
+        epsg: int = DEFAULT_EPSG,
+    ) -> Grid:
+        """Grid covering a lon/lat box, snapped outwards to whole pixels."""
+        to_proj = Transformer.from_crs(4326, epsg, always_xy=True)
+        return cls.from_bounds(to_proj.transform_bounds(*bbox), res, epsg)
