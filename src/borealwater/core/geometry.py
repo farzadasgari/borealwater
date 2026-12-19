@@ -10,3 +10,11 @@ def round_coords(geometry: dict[str, Any], ndigits: int = 5) -> dict[str, Any]:
         return [rnd(x) for x in c]
 
     return {"type": geometry["type"], "coordinates": rnd(geometry["coordinates"])}
+
+
+def feature_collection(features: list[dict], metadata: dict | None = None) -> dict:
+    """A GeoJSON FeatureCollection with an optional top-level ``metadata`` block."""
+    fc: dict[str, Any] = {"type": "FeatureCollection", "features": features}
+    if metadata:
+        fc["metadata"] = metadata
+    return fc
