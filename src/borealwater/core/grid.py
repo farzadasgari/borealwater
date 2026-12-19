@@ -3,6 +3,7 @@ import math
 from dataclasses import dataclass
 
 import numpy as np
+import shapely
 from affine import Affine
 from pyproj import Transformer
 
@@ -111,3 +112,11 @@ class Grid:
         return Transformer.from_crs(self.epsg, 4326, always_xy=True).transform_bounds(
             *self.bounds
         )
+
+
+def reproject_geometry(geom, src_epsg: int, dst_epsg: int):
+    """Shapely geometry transformed between two CRSs (axis order lon/lat, x/y)."""
+    t = Transformer.from_crs(src_epsg, dst_epsg, always_xy=True)
+    return shapely.transform(
+        geom, lambda xy: np.column_stack(t.transform(xy[:, 0], xy[:, 1]))
+    )
