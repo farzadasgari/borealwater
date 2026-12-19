@@ -1,5 +1,7 @@
 import math
 from dataclasses import dataclass
+
+from affine import Affine
 from pyproj import Transformer
 
 #: UTM zone 35N covers all of Estonia; other regions pass their own EPSG code.
@@ -68,3 +70,8 @@ class Grid:
         """(rows, cols)."""
         west, south, east, north = self.bounds
         return round((north - south) / self.res), round((east - west) / self.res)
+
+    @property
+    def transform(self) -> Affine:
+        """Affine transform of the top-left pixel corner, as rasterio expects."""
+        return Affine(self.res, 0.0, self.bounds[0], 0.0, -self.res, self.bounds[3])
