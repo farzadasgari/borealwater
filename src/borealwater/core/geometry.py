@@ -1,8 +1,11 @@
+"""GeoJSON and vector helpers shared by all modules."""
+
 from __future__ import annotations
 
 from typing import Any
 
 import numpy as np
+import shapely
 from rasterio.features import shapes
 from shapely.geometry import mapping, shape
 from shapely.ops import unary_union
@@ -63,3 +66,14 @@ def mask_to_geometry(
     if simplify:
         merged = merged.simplify(simplify, preserve_topology=True)
     return None if merged.is_empty else merged
+
+
+def as_multipolygon(geom) -> shapely.MultiPolygon | None:
+    """Polygon or MultiPolygon (or a list of them) as one MultiPolygon; ``None`` if empty."""
+    items = geom if isinstance(geom, (list, tuple)) else [geom]
+    parts = []
+    for g in items:
+        if g is None or g.is_empty:
+            continue
+        parts.extend(g.geoms if hasattr(g, "geoms") else [g])
+    return shapely.MultiPolygon(parts) if parts else None
