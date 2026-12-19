@@ -62,3 +62,9 @@ class Grid:
         return cls(
             epsg, (x - half_size, y - half_size, x + half_size, y + half_size), res
         )
+
+    @property
+    def shape(self) -> tuple[int, int]:
+        """(rows, cols)."""
+        west, south, east, north = self.bounds
+        return round((north - south) / self.res), round((east - west) / self.res)
