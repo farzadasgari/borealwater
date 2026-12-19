@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import hashlib
 import math
 from dataclasses import dataclass
@@ -6,6 +8,7 @@ import numpy as np
 import shapely
 from affine import Affine
 from pyproj import Transformer
+from rasterio.features import rasterize
 
 #: UTM zone 35N covers all of Estonia; other regions pass their own EPSG code.
 DEFAULT_EPSG = 32635
@@ -120,6 +123,20 @@ class Grid:
     def to_lonlat(self, geom):
         """Shapely geometry in the grid's CRS back to lon/lat."""
         return reproject_geometry(geom, self.epsg, 4326)
+
+    def rasterize(self, geoms, all_touched: bool = False) -> np.ndarray:
+        """Boolean mask of projected shapely geometries on the grid (empty list gives all False)."""
+        geoms = [g for g in geoms if g is not None and not g.is_empty]
+        if not geoms:
+            return np.zeros(self.shape, bool)
+        return rasterize(
+            geoms,
+            out_shape=self.shape,
+            transform=self.transform,
+            fill=0,
+            default_value=1,
+            all_touched=all_touched,
+        ).astype(bool)
 
 
 def reproject_geometry(geom, src_epsg: int, dst_epsg: int):
