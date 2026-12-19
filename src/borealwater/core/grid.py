@@ -2,6 +2,7 @@ import hashlib
 import math
 from dataclasses import dataclass
 
+import numpy as np
 from affine import Affine
 from pyproj import Transformer
 
@@ -90,3 +91,9 @@ class Grid:
     def pixel_area_ha(self) -> float:
         """Area of one pixel in hectares."""
         return self.res * self.res / 10_000
+
+    def xy_centers(self) -> tuple[np.ndarray, np.ndarray]:
+        """Projected x and y of every pixel centre, each of shape :attr:`shape`."""
+        rows, cols = self.shape
+        c, r = np.meshgrid(np.arange(cols) + 0.5, np.arange(rows) + 0.5)
+        return self.bounds[0] + c * self.res, self.bounds[3] - r * self.res
