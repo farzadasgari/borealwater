@@ -1,3 +1,4 @@
+import hashlib
 import math
 from dataclasses import dataclass
 
@@ -79,3 +80,9 @@ class Grid:
     @property
     def crs(self) -> str:
         return f"EPSG:{self.epsg}"
+
+    @property
+    def key(self) -> str:
+        """Short, stable id of the grid, used to name cache entries."""
+        text = f"{self.epsg}:{','.join(f'{b:.3f}' for b in self.bounds)}:{self.res:g}"
+        return hashlib.sha1(text.encode()).hexdigest()[:10]
