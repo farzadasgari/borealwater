@@ -117,6 +117,10 @@ class Grid:
         """Lon/lat shapely geometry in the grid's CRS."""
         return reproject_geometry(geom, 4326, self.epsg)
 
+    def to_lonlat(self, geom):
+        """Shapely geometry in the grid's CRS back to lon/lat."""
+        return reproject_geometry(geom, self.epsg, 4326)
+
 
 def reproject_geometry(geom, src_epsg: int, dst_epsg: int):
     """Shapely geometry transformed between two CRSs (axis order lon/lat, x/y)."""
