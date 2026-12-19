@@ -86,3 +86,7 @@ class Grid:
         """Short, stable id of the grid, used to name cache entries."""
         text = f"{self.epsg}:{','.join(f'{b:.3f}' for b in self.bounds)}:{self.res:g}"
         return hashlib.sha1(text.encode()).hexdigest()[:10]
+
+    def pixel_area_ha(self) -> float:
+        """Area of one pixel in hectares."""
+        return self.res * self.res / 10_000
