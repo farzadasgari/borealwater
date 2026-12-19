@@ -97,3 +97,11 @@ class Grid:
         rows, cols = self.shape
         c, r = np.meshgrid(np.arange(cols) + 0.5, np.arange(rows) + 0.5)
         return self.bounds[0] + c * self.res, self.bounds[3] - r * self.res
+
+    def lonlat_centers(self) -> tuple[np.ndarray, np.ndarray]:
+        """Longitude and latitude of every pixel centre."""
+        x, y = self.xy_centers()
+        lon, lat = Transformer.from_crs(self.epsg, 4326, always_xy=True).transform(
+            x.ravel(), y.ravel()
+        )
+        return np.asarray(lon).reshape(self.shape), np.asarray(lat).reshape(self.shape)
