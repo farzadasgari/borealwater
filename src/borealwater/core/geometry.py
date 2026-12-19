@@ -47,6 +47,11 @@ def mask_to_geometry(
     simplify: float = 0.0,
     connectivity: int = 4,
 ):
+    """Merge the True patches of a boolean grid into one projected geometry.
+
+    Patches under ``min_ha`` hectares are dropped; the union is simplified with
+    tolerance ``simplify`` (map units). Returns ``None`` if nothing is left.
+    """
     mask = np.asarray(mask, dtype=bool)
     if not mask.any():
         return None
