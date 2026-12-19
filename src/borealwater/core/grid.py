@@ -105,3 +105,9 @@ class Grid:
             x.ravel(), y.ravel()
         )
         return np.asarray(lon).reshape(self.shape), np.asarray(lat).reshape(self.shape)
+
+    def lonlat_bounds(self) -> tuple[float, float, float, float]:
+        """(west, south, east, north) of the grid in degrees."""
+        return Transformer.from_crs(self.epsg, 4326, always_xy=True).transform_bounds(
+            *self.bounds
+        )
