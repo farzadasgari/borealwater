@@ -1,5 +1,11 @@
+from __future__ import annotations
+
 from typing import Any
-from shapely.geometry import mapping
+
+import numpy as np
+from rasterio.features import shapes
+from shapely.geometry import mapping, shape
+from shapely.ops import unary_union
 
 
 def round_coords(geometry: dict[str, Any], ndigits: int = 5) -> dict[str, Any]:
@@ -29,3 +35,31 @@ def feature(geometry, properties: dict, ndigits: int = 5) -> dict:
         "properties": properties,
         "geometry": round_coords(geom, ndigits),
     }
+
+
+def mask_to_geometry(
+    mask: np.ndarray,
+    transform,
+    min_ha: float = 1.0,
+    simplify: float = 0.0,
+    connectivity: int = 4,
+):
+    mask = np.asarray(mask, dtype=bool)
+    if not mask.any():
+        return None
+    parts = [
+        shape(g)
+        for g, _ in shapes(
+            mask.astype(np.uint8),
+            mask=mask,
+            transform=transform,
+            connectivity=connectivity,
+        )
+    ]
+    parts = [p for p in parts if p.area / 1e4 >= min_ha]
+    if not parts:
+        return None
+    merged = unary_union(parts)
+    if simplify:
+        merged = merged.simplify(simplify, preserve_topology=True)
+    return None if merged.is_empty else merged
