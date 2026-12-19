@@ -75,3 +75,7 @@ class Grid:
     def transform(self) -> Affine:
         """Affine transform of the top-left pixel corner, as rasterio expects."""
         return Affine(self.res, 0.0, self.bounds[0], 0.0, -self.res, self.bounds[3])
+
+    @property
+    def crs(self) -> str:
+        return f"EPSG:{self.epsg}"
