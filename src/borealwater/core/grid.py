@@ -48,3 +48,17 @@ class Grid:
         """Grid covering a lon/lat box, snapped outwards to whole pixels."""
         to_proj = Transformer.from_crs(4326, epsg, always_xy=True)
         return cls.from_bounds(to_proj.transform_bounds(*bbox), res, epsg)
+
+    @classmethod
+    def from_center(
+        cls,
+        lonlat: tuple[float, float],
+        half_size: float,
+        res: float,
+        epsg: int = DEFAULT_EPSG,
+    ) -> Grid:
+        """Square grid of side ``2 * half_size`` metres centred on a lon/lat point (not snapped)."""
+        x, y = Transformer.from_crs(4326, epsg, always_xy=True).transform(*lonlat)
+        return cls(
+            epsg, (x - half_size, y - half_size, x + half_size, y + half_size), res
+        )
