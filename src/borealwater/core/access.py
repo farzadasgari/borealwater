@@ -1,3 +1,10 @@
+"""HTTP and GDAL settings for reading open data with no account.
+
+All inputs (Sentinel-1 GRD, Sentinel-2 L2A COGs, Copernicus DEM, ESA WorldCover,
+JRC Global Surface Water) are public files. Cloud-Optimised GeoTIFFs are read
+with HTTP range requests, so only the tiles that cover a site are downloaded.
+"""
+
 from __future__ import annotations
 
 import os
@@ -5,7 +12,7 @@ import ssl
 import time
 import urllib.request
 
-#: GDAL options for fast, robust remote COG reads.
+#: GDAL options for fast, robust remote COG reads (set only if not already set).
 GDAL_HTTP_OPTIONS: dict[str, str] = {
     "GDAL_DISABLE_READDIR_ON_OPEN": "EMPTY_DIR",
     "CPL_VSIL_CURL_ALLOWED_EXTENSIONS": ".tiff,.tif",
