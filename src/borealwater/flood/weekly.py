@@ -17,3 +17,12 @@ def week_starts(start: dt.date, end: dt.date) -> list[dt.date]:
         out.append(d)
         d += dt.timedelta(days=7)
     return out
+
+
+def open_share(
+    water: np.ndarray, valid: np.ndarray, reference: np.ndarray, min_pixels: int = 50
+) -> int | None:
+    seen = int((reference & valid).sum())
+    if seen < min_pixels:
+        return None
+    return round(100 * int((reference & water).sum()) / seen)
