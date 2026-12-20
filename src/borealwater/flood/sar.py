@@ -1,5 +1,8 @@
 from __future__ import annotations
+
 import warnings
+
+import numpy as np
 
 WATER_DB = -18.0
 
@@ -9,3 +12,9 @@ warnings.filterwarnings(
     category=RuntimeWarning,
     module=__name__,
 )
+
+
+def to_db(sigma0: np.ndarray) -> np.ndarray:
+    s = np.asarray(sigma0, dtype=np.float64)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        return np.where(s > 0, 10.0 * np.log10(np.where(s > 0, s, 1.0)), np.nan)
