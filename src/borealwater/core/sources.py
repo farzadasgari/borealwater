@@ -11,3 +11,12 @@ WORLDCOVER_URL = (
     "ESA_WorldCover_10m_2021_v200_{ns}{lat:02d}{ew}{lon:03d}_Map.tif"
 )
 WORLDCOVER_BOG = (90, 100)
+
+
+def _hemi(lat: int, lon: int) -> dict:
+    return {
+        "ns": "N" if lat >= 0 else "S",
+        "ew": "E" if lon >= 0 else "W",
+        "lat": abs(lat),
+        "lon": abs(lon),
+    }
