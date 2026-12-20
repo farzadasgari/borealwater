@@ -8,6 +8,9 @@ from collections.abc import Iterable, Sequence
 
 import mgrs
 import numpy as np
+import rasterio
+from rasterio.enums import Resampling
+from rasterio.windows import from_bounds, configure_gdal
 from shapely.geometry import Point
 
 from .access import http_get
@@ -88,3 +91,19 @@ def get_item(
         "offset": offset,
         "href": {k: a[k]["href"] for k in assets},
     }
+
+
+def read_window(
+    href: str, grid: Grid, resampling: Resampling = Resampling.nearest
+) -> np.ndarray:
+    configure_gdal()
+    with rasterio.open("/vsicurl/" + href) as r:
+        w = from_bounds(*grid.bounds, transform=r.transform)
+        return r.read(
+            1,
+            window=w,
+            out_shape=grid.shape,
+            boundless=True,
+            fill_value=0,
+            resampling=resampling,
+        )
