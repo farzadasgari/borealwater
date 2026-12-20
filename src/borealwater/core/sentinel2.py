@@ -1,8 +1,12 @@
 from __future__ import annotations
 
 import numpy as np
+from collections.abc import Iterable
+
 import mgrs
 from shapely.geometry import Point
+
+from .access import http_get
 from .grid import Grid
 
 BUCKET = "https://sentinel-cogs.s3.us-west-2.amazonaws.com"
@@ -35,3 +39,17 @@ def mgrs_tiles(geom, grid: Grid, step: float = 5000, buffer: float = 2000) -> li
             if tile.startswith(f"{zone:02d}"):
                 out.add(tile)
     return sorted(out)
+
+
+def list_items(tile: str, year: int, months: Iterable[int]) -> list[dict]:
+    zone, band, square = tile[:2], tile[2], tile[3:]
+    items = []
+    for month in months:
+        prefix = f"{PREFIX}/{int(zone)}/{band}/{square}/{year}/{month}/"
+        xml = http_get(f"{BUCKET}/?list-type=2&delimiter=/&prefix={prefix}").decode()
+        for p in re.findall(r"<Prefix>([^<]+_L2A/)</Prefix>", xml):
+            name = p.rstrip("/").split("/")[-1]
+            items.append(
+                {"tile": tile, "name": name, "url": f"{BUCKET}/{p}{name}.json"}
+            )
+    return items
