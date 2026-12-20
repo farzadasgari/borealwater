@@ -107,3 +107,9 @@ def read_window(
             fill_value=0,
             resampling=resampling,
         )
+
+
+def reflectance(href: str, grid: Grid, offset: float = 0.0) -> np.ndarray:
+    return (
+        read_window(href, grid, Resampling.average).astype(np.float32) * 1e-4 + offset
+    )
