@@ -3,7 +3,9 @@ from __future__ import annotations
 import json
 from functools import cache
 from importlib import resources
+
 from shapely.geometry import shape
+from shapely.ops import unary_union
 
 #: Regions with bundled layers.
 REGIONS = ("estonia",)
@@ -30,3 +32,18 @@ def features(layer: str, region: str = "estonia", name: str | None = None) -> li
         for f in load(layer, region)["features"]
         if name is None or f["properties"].get("name") == name
     ]
+
+
+def land(region: str = "estonia"):
+    return unary_union(features(region, region))
+
+
+def lake(name: str, region: str = "estonia"):
+    found = features("lakes", region, name)
+    if not found:
+        raise KeyError(f"no lake named {name!r} in {region!r}")
+    return unary_union(found)
+
+
+def rivers(region: str = "estonia") -> list:
+    return features("rivers", region)
