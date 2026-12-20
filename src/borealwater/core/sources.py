@@ -81,3 +81,13 @@ def copernicus_dem(grid: Grid) -> np.ndarray:
             continue
         dem = np.where(np.isnan(dem), part, dem)
     return dem
+
+
+def jrc_occurrence(grid: Grid) -> np.ndarray:
+    occ = np.full(grid.shape, np.nan, np.float32)
+    for lat, lon in _tiles(grid, 10, anchor_top=True):
+        part = warp_to_grid(
+            JRC_URL.format(**_hemi(lat, lon)), grid, Resampling.max, 255
+        )
+        occ = np.where(np.isnan(occ), part, occ)
+    return occ
