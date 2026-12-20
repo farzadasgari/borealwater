@@ -1,14 +1,19 @@
 from __future__ import annotations
 
-import numpy as np
-from collections.abc import Iterable
+import datetime as dt
+import json
+import logging
+import re
+from collections.abc import Iterable, Sequence
 
 import mgrs
+import numpy as np
 from shapely.geometry import Point
 
 from .access import http_get
 from .grid import Grid
 
+log = logging.getLogger(__name__)
 BUCKET = "https://sentinel-cogs.s3.us-west-2.amazonaws.com"
 PREFIX = "sentinel-s2-l2a-cogs"
 
@@ -53,3 +58,33 @@ def list_items(tile: str, year: int, months: Iterable[int]) -> list[dict]:
                 {"tile": tile, "name": name, "url": f"{BUCKET}/{p}{name}.json"}
             )
     return items
+
+
+def get_item(
+    item: dict, assets: Sequence[str], epsg: int, max_cloud: float = 100
+) -> dict | None:
+    try:
+        d = json.loads(http_get(item["url"]))
+    except Exception as e:
+        log.debug("item %s skipped: %s", item.get("name"), e)
+        return None
+    p, a = d["properties"], d["assets"]
+    if p.get("proj:epsg") != epsg or p.get("eo:cloud_cover", 100) > max_cloud:
+        return None
+    if not all(k in a for k in assets):
+        return None
+    if p.get("earthsearch:boa_offset_applied"):
+        offset = 0.0
+    else:
+        first = next((k for k in assets if k != "scl"), assets[0])
+        offset = (a[first].get("raster:bands") or [{}])[0].get("offset", 0.0)
+    when = dt.datetime.fromisoformat(p["datetime"].replace("Z", "+00:00"))
+    return {
+        "id": d["id"],
+        "tile": item.get("tile"),
+        "datetime": when,
+        "date": when.date().isoformat(),
+        "cloud": p.get("eo:cloud_cover"),
+        "offset": offset,
+        "href": {k: a[k]["href"] for k in assets},
+    }
