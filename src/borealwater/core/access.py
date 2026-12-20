@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import os
 import ssl
+import time
+import urllib.request
 
 #: GDAL options for fast, robust remote COG reads.
 GDAL_HTTP_OPTIONS: dict[str, str] = {
@@ -24,3 +26,21 @@ def ssl_context() -> ssl.SSLContext:
     """TLS context that honours ``CURL_CA_BUNDLE`` or ``SSL_CERT_FILE`` (corporate proxies)."""
     ca = os.environ.get("CURL_CA_BUNDLE") or os.environ.get("SSL_CERT_FILE")
     return ssl.create_default_context(cafile=ca) if ca else ssl.create_default_context()
+
+
+def http_get(
+    url: str, tries: int = 3, timeout: float = 90.0, backoff: float = 2.0
+) -> bytes:
+    """Download ``url`` and return its bytes, retrying with a growing pause on failure."""
+    if tries < 1:
+        raise ValueError("tries must be at least 1")
+    ctx = ssl_context()
+    for attempt in range(tries):
+        try:
+            with urllib.request.urlopen(url, context=ctx, timeout=timeout) as response:
+                return response.read()
+        except Exception:
+            if attempt == tries - 1:
+                raise
+            time.sleep(backoff * (attempt + 1))
+    raise AssertionError("unreachable")
