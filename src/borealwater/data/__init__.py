@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from functools import cache
 from importlib import resources
+from shapely.geometry import shape
 
 #: Regions with bundled layers.
 REGIONS = ("estonia",)
@@ -21,3 +22,11 @@ def load(layer: str, region: str = "estonia") -> dict:
         .read_text(encoding="utf-8")
     )
     return json.loads(text)
+
+
+def features(layer: str, region: str = "estonia", name: str | None = None) -> list:
+    return [
+        shape(f["geometry"])
+        for f in load(layer, region)["features"]
+        if name is None or f["properties"].get("name") == name
+    ]
