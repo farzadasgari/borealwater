@@ -2,6 +2,11 @@ from __future__ import annotations
 
 import math
 
+import numpy as np
+import rasterio
+from rasterio.warp import Resampling, reproject
+
+from .access import configure_gdal
 from .grid import Grid
 
 DEM_URL = (
@@ -39,3 +44,26 @@ def _tiles(grid: Grid, size: int, anchor_top: bool = False) -> list[tuple[int, i
     if anchor_top:
         lats = range(lats.start + size, lats.stop + size, size)
     return [(lat, lon) for lat in lats for lon in lons]
+
+
+def warp_to_grid(
+    url: str,
+    grid: Grid,
+    resampling: Resampling = Resampling.bilinear,
+    nodata: float | None = None,
+    dtype: str = "float32",
+    fill: float = np.nan,
+) -> np.ndarray:
+    configure_gdal()
+    out = np.full(grid.shape, fill, dtype)
+    with rasterio.open(f"/vsicurl/{url}") as src:
+        reproject(
+            source=rasterio.band(src, 1),
+            destination=out,
+            dst_transform=grid.transform,
+            dst_crs=grid.crs,
+            src_nodata=nodata if nodata is not None else src.nodata,
+            dst_nodata=fill,
+            resampling=resampling,
+        )
+    return out
