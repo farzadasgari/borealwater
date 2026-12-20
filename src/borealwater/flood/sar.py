@@ -24,3 +24,13 @@ def median3(a: np.ndarray) -> np.ndarray:
     padded = np.pad(np.asarray(a, dtype=np.float64), 1, mode="edge")
     windows = np.lib.stride_tricks.sliding_window_view(padded, (3, 3))
     return np.nanmedian(windows, axis=(2, 3))
+
+
+def detect_water(
+    sigma0: np.ndarray, threshold_db: float = WATER_DB, smooth: bool = True
+) -> tuple[np.ndarray, np.ndarray]:
+    db = to_db(sigma0)
+    if smooth:
+        db = median3(db)
+    valid = np.isfinite(db)
+    return valid & (np.nan_to_num(db, nan=np.inf) < threshold_db), valid
