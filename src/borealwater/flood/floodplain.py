@@ -18,3 +18,15 @@ def height_above_nearest_water(
         raise ValueError("no water seed pixels with a valid elevation")
     dist, (ii, jj) = ndimage.distance_transform_edt(~seeds, return_indices=True)
     return dem - dem[ii, jj], dist * res
+
+
+def floodplain_mask(
+    dem: np.ndarray,
+    seeds: np.ndarray,
+    res: float,
+    hand_max: float = HAND_MAX,
+    dist_max: float = HAND_DIST,
+) -> np.ndarray:
+    hand, dist = height_above_nearest_water(dem, seeds, res)
+    plain = (hand <= hand_max) & (dist <= dist_max)
+    return plain | ~np.isfinite(np.asarray(dem, dtype=np.float64))
