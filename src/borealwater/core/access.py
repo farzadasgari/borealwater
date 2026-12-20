@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import ssl
 
 #: GDAL options for fast, robust remote COG reads.
 GDAL_HTTP_OPTIONS: dict[str, str] = {
@@ -17,3 +18,9 @@ def configure_gdal() -> None:
     """Apply :data:`GDAL_HTTP_OPTIONS` to the environment without overriding user settings."""
     for key, value in GDAL_HTTP_OPTIONS.items():
         os.environ.setdefault(key, value)
+
+
+def ssl_context() -> ssl.SSLContext:
+    """TLS context that honours ``CURL_CA_BUNDLE`` or ``SSL_CERT_FILE`` (corporate proxies)."""
+    ca = os.environ.get("CURL_CA_BUNDLE") or os.environ.get("SSL_CERT_FILE")
+    return ssl.create_default_context(cafile=ca) if ca else ssl.create_default_context()
