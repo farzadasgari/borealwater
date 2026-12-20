@@ -5,6 +5,7 @@ import math
 import numpy as np
 import rasterio
 from rasterio.warp import Resampling, reproject
+from rasterio.errors import RasterioIOError
 
 from .access import configure_gdal
 from .grid import Grid
@@ -67,3 +68,16 @@ def warp_to_grid(
             resampling=resampling,
         )
     return out
+
+
+def copernicus_dem(grid: Grid) -> np.ndarray:
+    dem = np.full(grid.shape, np.nan, np.float32)
+    for lat, lon in _tiles(grid, 1):
+        try:
+            part = warp_to_grid(
+                DEM_URL.format(**_hemi(lat, lon)), grid, Resampling.bilinear, -32767
+            )
+        except RasterioIOError:
+            continue
+        dem = np.where(np.isnan(dem), part, dem)
+    return dem
