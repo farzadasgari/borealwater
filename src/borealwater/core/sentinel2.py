@@ -1,3 +1,14 @@
+"""Sentinel-2 L2A Cloud-Optimised GeoTIFFs from the public AWS bucket ``sentinel-cogs``.
+
+The bucket (Element 84 "Earth Search" archive) is listed directly over HTTPS,
+so no STAC API or account is needed. Items are per MGRS tile and date; bands
+are COGs, and only the window over the analysis grid is read.
+
+Reflectance = DN x 1e-4 + offset. For processing baseline 04.00 and later the
+L2A offset is -0.1, but Earth Search has already applied it when the item
+says ``earthsearch:boa_offset_applied``; then the offset here is 0.
+"""
+
 from __future__ import annotations
 
 import datetime as dt
@@ -10,28 +21,36 @@ import mgrs
 import numpy as np
 import rasterio
 from rasterio.enums import Resampling
-from rasterio.windows import from_bounds, configure_gdal
+from rasterio.windows import from_bounds
 from shapely.geometry import Point
 
-from .access import http_get
+from .access import configure_gdal, http_get
 from .grid import Grid
 
 log = logging.getLogger(__name__)
+
 BUCKET = "https://sentinel-cogs.s3.us-west-2.amazonaws.com"
 PREFIX = "sentinel-s2-l2a-cogs"
 
 
 def mgrs_tile(lon: float, lat: float) -> str:
+    """The 5-character MGRS tile id (e.g. ``35VME``) of a lon/lat point."""
     return mgrs.MGRS().toMGRS(lat, lon, MGRSPrecision=0)
 
 
 def utm_zone(epsg: int) -> int:
+    """UTM zone number of a WGS 84 / UTM EPSG code (326xx north, 327xx south)."""
     if not (32601 <= epsg <= 32660 or 32701 <= epsg <= 32760):
         raise ValueError(f"EPSG:{epsg} is not a WGS 84 UTM zone")
     return epsg % 100
 
 
 def mgrs_tiles(geom, grid: Grid, step: float = 5000, buffer: float = 2000) -> list[str]:
+    """MGRS tiles of the grid's UTM zone that cover a projected geometry (sampled every ``step`` m).
+
+    Points west or east of the zone are clamped onto the zone edge, so every
+    tile is in the same projection as the grid (no resampling between zones).
+    """
     zone = utm_zone(grid.epsg)
     west_edge = (zone - 1) * 6 - 180
     area = geom.buffer(buffer)
@@ -50,6 +69,7 @@ def mgrs_tiles(geom, grid: Grid, step: float = 5000, buffer: float = 2000) -> li
 
 
 def list_items(tile: str, year: int, months: Iterable[int]) -> list[dict]:
+    """L2A items of one MGRS tile and year, for the given months, listed from the bucket."""
     zone, band, square = tile[:2], tile[2], tile[3:]
     items = []
     for month in months:
@@ -66,9 +86,15 @@ def list_items(tile: str, year: int, months: Iterable[int]) -> list[dict]:
 def get_item(
     item: dict, assets: Sequence[str], epsg: int, max_cloud: float = 100
 ) -> dict | None:
+    """Read an item's JSON and return what processing needs, or ``None`` if it cannot be used.
+
+    Dropped: unreadable items (some 2017 items are incomplete), another
+    projection than ``epsg``, tile cloud cover above ``max_cloud`` %, or a
+    missing asset. The reflectance offset is taken from the first non-SCL asset.
+    """
     try:
         d = json.loads(http_get(item["url"]))
-    except Exception as e:
+    except Exception as e:  # a broken item must not stop a run
         log.debug("item %s skipped: %s", item.get("name"), e)
         return None
     p, a = d["properties"], d["assets"]
@@ -96,6 +122,7 @@ def get_item(
 def read_window(
     href: str, grid: Grid, resampling: Resampling = Resampling.nearest
 ) -> np.ndarray:
+    """One band resampled onto ``grid`` (same CRS); cells outside the file are 0."""
     configure_gdal()
     with rasterio.open("/vsicurl/" + href) as r:
         w = from_bounds(*grid.bounds, transform=r.transform)
@@ -110,6 +137,7 @@ def read_window(
 
 
 def reflectance(href: str, grid: Grid, offset: float = 0.0) -> np.ndarray:
+    """Surface reflectance of one band on ``grid`` (area-average resampling), float32."""
     return (
         read_window(href, grid, Resampling.average).astype(np.float32) * 1e-4 + offset
     )
