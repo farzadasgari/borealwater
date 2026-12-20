@@ -91,3 +91,21 @@ def jrc_occurrence(grid: Grid) -> np.ndarray:
         )
         occ = np.where(np.isnan(occ), part, occ)
     return occ
+
+
+def worldcover(grid: Grid) -> np.ndarray:
+    out = np.zeros(grid.shape, np.uint8)
+    for lat, lon in _tiles(grid, 3):
+        try:
+            part = warp_to_grid(
+                WORLDCOVER_URL.format(**_hemi(lat, lon)),
+                grid,
+                Resampling.mode,
+                nodata=0,
+                dtype="uint8",
+                fill=0,
+            )
+        except RasterioIOError:
+            continue
+        out = np.where(out == 0, part, out)
+    return out
