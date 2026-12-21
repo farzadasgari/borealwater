@@ -35,3 +35,12 @@ class FloodSettings:
     winter_months: tuple[int, ...] = (
         WINTER_MONTHS  #: weeks in these months are flagged "Low (winter)"
     )
+
+@dataclass(frozen=True)
+class FloodSite:
+    id: str
+    name: str
+    bbox: tuple[float, float, float, float]
+    center: tuple[float, float] | None = None
+    zoom: float = 10
+    description: dict | None = None
