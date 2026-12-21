@@ -2,6 +2,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from collections.abc import Collection, Sequence
 import re
+from dataclasses import dataclass, field
+import numpy as np
+from ..core.grid import DEFAULT_EPSG, Grid
 
 from ..core.grid import DEFAULT_EPSG
 from .. import __version__
@@ -58,3 +61,15 @@ class FloodRegion:
     orbits: Collection[int] | None = None
     pass_time: re.Pattern | None = None
     epsg: int = DEFAULT_EPSG
+
+
+@dataclass
+class _State:
+    site: FloodSite
+    grid: Grid
+    mask: np.ndarray
+    lon: np.ndarray
+    lat: np.ndarray
+    footprint: object
+    ref: list = field(default_factory=list)
+    weeks: dict = field(default_factory=dict)
