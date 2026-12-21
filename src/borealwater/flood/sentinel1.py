@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from __future__ import annotations
+
 import concurrent.futures as cf
 import datetime as dt
 import json
@@ -10,9 +12,12 @@ import xml.etree.ElementTree as ET
 from collections.abc import Collection, Iterable
 
 import numpy as np
+import rasterio
+from rasterio.transform import GCPTransformer
+from rasterio.windows import Window
 from shapely.geometry import shape
 
-from ..core.access import http_get
+from ..core.access import configure_gdal, http_get
 from ..core.cache import cache_dir
 
 log = logging.getLogger(__name__)
@@ -117,3 +122,65 @@ def calibration(
             pixels = px
         values.append(np.interp(pixels, px, sg))
     return np.array(lines, float), pixels, np.array(values)
+
+
+def interp_lut(
+    lines: np.ndarray,
+    pixels: np.ndarray,
+    table: np.ndarray,
+    rows: np.ndarray,
+    cols: np.ndarray,
+) -> np.ndarray:
+    along = np.array([np.interp(cols, pixels, t) for t in table])
+    return np.array(
+        [np.interp(rows, lines, along[:, j]) for j in range(along.shape[1])]
+    ).T
+
+
+def sigma0_on_grid(
+    scene: dict, lon: np.ndarray, lat: np.ndarray, looks: int = LOOKS, pol: str = "vv"
+) -> np.ndarray | None:
+    configure_gdal()
+    url = f"/vsicurl/{BUCKET}/{scene['path']}/measurement/iw-{pol}.tiff"
+    shape_ = lon.shape
+    with rasterio.open(url) as ds:
+        gcp_t = GCPTransformer(ds.gcps[0], tps=True)
+        rows, cols = gcp_t.rowcol(lon.ravel(), lat.ravel(), op=lambda v: v)
+        rows = np.asarray(rows, float).reshape(shape_)
+        cols = np.asarray(cols, float).reshape(shape_)
+        r0, r1 = int(max(0, np.floor(rows.min()) - looks)), int(
+            min(ds.height, np.ceil(rows.max()) + looks)
+        )
+        c0, c1 = int(max(0, np.floor(cols.min()) - looks)), int(
+            min(ds.width, np.ceil(cols.max()) + looks)
+        )
+        if r1 - r0 < looks * 4 or c1 - c0 < looks * 4:
+            return None
+        r1 = r0 + (r1 - r0) // looks * looks  # whole multilook blocks
+        c1 = c0 + (c1 - c0) // looks * looks
+        dn = ds.read(1, window=Window(c0, r0, c1 - c0, r1 - r0)).astype(np.float32)
+    valid = dn > 0
+    intensity = dn * dn
+    hb, wb = intensity.shape[0] // looks, intensity.shape[1] // looks
+
+    def block_sum(a):
+        return a.reshape(hb, looks, wb, looks).sum(axis=(1, 3))
+
+    n = block_sum(valid.astype(np.float32))
+    with np.errstate(invalid="ignore", divide="ignore"):
+        ml = np.where(n >= looks * looks * 0.75, block_sum(intensity) / n, np.nan)
+    lines, pixels, table = calibration(scene["path"], pol)
+    lut = interp_lut(
+        lines,
+        pixels,
+        table,
+        r0 + (np.arange(hb) + 0.5) * looks,
+        c0 + (np.arange(wb) + 0.5) * looks,
+    )
+    s0 = ml / (lut * lut)
+    bi = np.floor((rows - r0) / looks).astype(int)
+    bj = np.floor((cols - c0) / looks).astype(int)
+    inside = (bi >= 0) & (bi < hb) & (bj >= 0) & (bj < wb)
+    out = np.full(shape_, np.nan, np.float32)
+    out[inside] = s0[bi[inside], bj[inside]]
+    return out
