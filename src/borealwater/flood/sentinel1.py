@@ -1,4 +1,15 @@
-from __future__ import annotations
+"""Sentinel-1 GRD scenes from the public AWS bucket ``sentinel-s1-l1c``, calibrated onto a grid.
+
+The bucket is listed per day over plain HTTPS. Each product folder has a
+``productInfo.json`` (footprint, start time), the VV measurement GeoTIFF and
+its calibration annotation. Only the window of the GeoTIFF over the site is
+read (the files are internally tiled).
+
+Geolocation uses a thin-plate spline through the product's ground control
+points (GDAL's GCP transformer): exact at every GCP and smooth in between.
+There is no terrain correction, which is acceptable on flat terrain such as
+Estonia's (shifts up to about 100 m) but not in mountains.
+"""
 
 from __future__ import annotations
 
@@ -23,16 +34,22 @@ from ..core.cache import cache_dir
 log = logging.getLogger(__name__)
 
 BUCKET = "https://sentinel-s1-l1c.s3.eu-central-1.amazonaws.com"
+#: Absolute-orbit offsets per satellite: relative = (absolute - offset) % 175 + 1.
 ORBIT_OFFSET = {"S1A": 73, "S1C": 172}
+#: GRD pixels averaged per side (10 m pixels, 4 x 4 = 40 m).
 LOOKS = 4
 
+#: Relative orbits that cross Estonia.
 ESTONIA_ORBITS = frozenset({7, 51, 58, 80, 87, 131, 153, 160})
+#: Product start times of the passes over Estonia: about 04:10-05:10 UTC
+#: (descending) and 15:30-16:20 UTC (ascending).
 ESTONIA_PASS_TIME = re.compile(r"_\d{8}T(04[1-5]\d|050\d|15[3-5]\d|16[01]\d)\d\d_")
 
 _NAME = re.compile(r"(S1[A-D])_\w+?_\d{8}T\d{6}_\d{8}T\d{6}_(\d{6})_")
 
 
 def relative_orbit(product_name: str) -> int | None:
+    """Relative orbit (1-175) from a Sentinel-1 product name, or ``None`` if unknown."""
     m = _NAME.match(product_name)
     if not m or m.group(1) not in ORBIT_OFFSET:
         return None
@@ -40,10 +57,12 @@ def relative_orbit(product_name: str) -> int | None:
 
 
 def scene_date(scene: dict) -> dt.date:
+    """Acquisition date (UTC) of a scene from :func:`product_info`."""
     return dt.date.fromisoformat(scene["startTime"][:10])
 
 
 def list_day(day: dt.date) -> list[str]:
+    """Folder prefixes of all IW dual-polarisation GRD products of one day."""
     out, token = [], None
     while True:
         url = f"{BUCKET}/?list-type=2&delimiter=/&prefix=GRD/{day.year}/{day.month}/{day.day}/IW/DV/"
@@ -58,6 +77,7 @@ def list_day(day: dt.date) -> list[str]:
 
 
 def product_info(prefix: str) -> dict | None:
+    """``id``, ``path``, ``startTime`` and ``footprint`` of a product, cached on disk (it never changes)."""
     name = prefix.rstrip("/").split("/")[-1]
     f = cache_dir("flood", "info") / f"{name}.json"
     if f.exists():
@@ -84,6 +104,12 @@ def find_scenes(
     pass_time: re.Pattern | None = None,
     workers: int = 8,
 ) -> list[dict]:
+    """Products whose footprint intersects ``region`` (lon/lat shapely geometry).
+
+    ``orbits`` and ``pass_time`` filter product names before any product
+    description is read. Without them every product of the day is checked,
+    which is correct anywhere on Earth but slow (thousands of small requests).
+    """
     days = list(days)
     with cf.ThreadPoolExecutor(workers) as ex:
         listed = [p for day in ex.map(list_day, days) for p in day]
@@ -103,6 +129,7 @@ def find_scenes(
 
 
 def coverage(scene: dict, footprint) -> float:
+    """Share (0-1) of a lon/lat ``footprint`` that the scene covers."""
     return shape(scene["footprint"]).intersection(footprint).area / footprint.area
 
 
@@ -131,6 +158,7 @@ def interp_lut(
     rows: np.ndarray,
     cols: np.ndarray,
 ) -> np.ndarray:
+    """Bilinear interpolation of a calibration table at image ``rows`` x ``cols``."""
     along = np.array([np.interp(cols, pixels, t) for t in table])
     return np.array(
         [np.interp(rows, lines, along[:, j]) for j in range(along.shape[1])]
@@ -140,6 +168,13 @@ def interp_lut(
 def sigma0_on_grid(
     scene: dict, lon: np.ndarray, lat: np.ndarray, looks: int = LOOKS, pol: str = "vv"
 ) -> np.ndarray | None:
+    """Calibrated sigma0 (linear) at the given pixel-centre ``lon``/``lat``; NaN where no data.
+
+    The window over the grid is read at full resolution, squared to intensity,
+    averaged in ``looks`` x ``looks`` blocks (at least 75 % valid pixels) and
+    divided by the squared sigmaNought LUT. Each grid cell takes its nearest block.
+    Returns ``None`` if the scene barely overlaps the grid.
+    """
     configure_gdal()
     url = f"/vsicurl/{BUCKET}/{scene['path']}/measurement/iw-{pol}.tiff"
     shape_ = lon.shape
