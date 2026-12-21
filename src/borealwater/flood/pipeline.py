@@ -11,11 +11,13 @@ from shapely.geometry import box
 from shapely.ops import unary_union
 
 from .. import __version__
-from ..core.geometry import as_multipolygon, feature, feature_collection
+from ..core.cache import cache_dir
+from ..core.geometry import feature_collection
 from ..core.grid import DEFAULT_EPSG, Grid
 from ..core.output import write_json
 from .floodplain import HAND_DIST, HAND_MAX
-from .sar import WATER_DB
+from .sar import WATER_DB, detect_water
+from .sentinel1 import scene_date, sigma0_on_grid
 from .weekly import MIN_COVERAGE, MIN_OPEN
 
 log = logging.getLogger(__name__)
@@ -146,3 +148,20 @@ def _prepare(site: FloodSite, region: FloodRegion, res: float = RES) -> _State:
         mask.sum() * grid.pixel_area_ha() / 100,
     )
     return _State(site, grid, mask, lon, lat, aoi)
+
+
+def _cached_sigma0(scene: dict, st: _State) -> np.ndarray | None:
+    f = (
+        cache_dir("flood", "sigma0", f"{st.site.id}-{st.grid.key}")
+        / f"{scene['id']}.npy"
+    )
+    if f.exists():
+        a = np.load(f)
+        return None if a.size == 1 else a.astype(np.float32)
+    s0 = sigma0_on_grid(scene, st.lon, st.lat)
+    if s0 is None:
+        np.save(f, np.zeros(1, np.float16))
+        return None
+    s0 = s0.astype(np.float16)
+    np.save(f, s0)
+    return s0.astype(np.float32)
