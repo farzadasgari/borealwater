@@ -3,7 +3,9 @@ import datetime as dt
 import logging
 import urllib.parse
 import re
+import json
 from ..core.access import http_get
+from ..core.cache import cache_dir
 
 log = logging.getLogger(__name__)
 
@@ -40,3 +42,23 @@ def list_day(day: dt.date) -> list[str]:
         if not m:
             return out
         token = m.group(1)
+
+
+def product_info(prefix: str) -> dict | None:
+    name = prefix.rstrip("/").split("/")[-1]
+    f = cache_dir("flood", "info") / f"{name}.json"
+    if f.exists():
+        return json.loads(f.read_text())
+    try:
+        j = json.loads(http_get(f"{BUCKET}/{prefix}productInfo.json"))
+    except Exception as e:
+        log.warning("productInfo %s skipped: %s", name, e)
+        return None
+    keep = {
+        "id": j["id"],
+        "path": j["path"],
+        "startTime": j["startTime"],
+        "footprint": j["footprint"],
+    }
+    f.write_text(json.dumps(keep))
+    return keep
