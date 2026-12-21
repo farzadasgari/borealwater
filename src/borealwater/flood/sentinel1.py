@@ -12,3 +12,10 @@ ESTONIA_ORBITS = frozenset({7, 51, 58, 80, 87, 131, 153, 160})
 ESTONIA_PASS_TIME = re.compile(r"_\d{8}T(04[1-5]\d|050\d|15[3-5]\d|16[01]\d)\d\d_")
 
 _NAME = re.compile(r"(S1[A-D])_\w+?_\d{8}T\d{6}_\d{8}T\d{6}_(\d{6})_")
+
+
+def relative_orbit(product_name: str) -> int | None:
+    m = _NAME.match(product_name)
+    if not m or m.group(1) not in ORBIT_OFFSET:
+        return None
+    return (int(m.group(2)) - ORBIT_OFFSET[m.group(1)]) % 175 + 1
