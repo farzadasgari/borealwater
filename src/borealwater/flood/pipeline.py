@@ -165,3 +165,27 @@ def _cached_sigma0(scene: dict, st: _State) -> np.ndarray | None:
     s0 = s0.astype(np.float16)
     np.save(f, s0)
     return s0.astype(np.float32)
+
+
+def _process(
+    scene: dict, st: _State, threshold_db: float, min_coverage: float
+) -> dict | None:
+    try:
+        s0 = _cached_sigma0(scene, st)
+    except Exception as e:
+        log.warning("%s / %s failed: %s", scene["id"], st.site.id, e)
+        return None
+    if s0 is None:
+        return None
+    water, valid = detect_water(s0, threshold_db)
+    valid &= st.mask
+    cov = valid.sum() / st.mask.sum()
+    if cov < min_coverage:
+        return None
+    return {
+        "id": scene["id"],
+        "date": scene_date(scene).isoformat(),
+        "water": water & valid,
+        "valid": valid,
+        "coverage": float(cov),
+    }
