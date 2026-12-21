@@ -1,4 +1,5 @@
 from __future__ import annotations
+import datetime as dt
 import logging
 import re
 
@@ -19,3 +20,7 @@ def relative_orbit(product_name: str) -> int | None:
     if not m or m.group(1) not in ORBIT_OFFSET:
         return None
     return (int(m.group(2)) - ORBIT_OFFSET[m.group(1)]) % 175 + 1
+
+
+def scene_date(scene: dict) -> dt.date:
+    return dt.date.fromisoformat(scene["startTime"][:10])
