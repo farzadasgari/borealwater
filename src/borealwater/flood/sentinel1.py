@@ -1,9 +1,13 @@
 from __future__ import annotations
+import concurrent.futures as cf
+from collections.abc import Collection, Iterable
+
 import datetime as dt
 import logging
 import urllib.parse
 import re
 import json
+from shapely.geometry import shape
 from ..core.access import http_get
 from ..core.cache import cache_dir
 
@@ -62,3 +66,28 @@ def product_info(prefix: str) -> dict | None:
     }
     f.write_text(json.dumps(keep))
     return keep
+
+
+def find_scenes(
+    days: Iterable[dt.date],
+    region,
+    orbits: Collection[int] | None = None,
+    pass_time: re.Pattern | None = None,
+    workers: int = 8,
+) -> list[dict]:
+    days = list(days)
+    with cf.ThreadPoolExecutor(workers) as ex:
+        listed = [p for day in ex.map(list_day, days) for p in day]
+    names = [(p, p.rstrip("/").split("/")[-1]) for p in listed]
+    candidates = [
+        p
+        for p, n in names
+        if (pass_time is None or pass_time.search(p))
+        and (orbits is None or relative_orbit(n) in orbits)
+    ]
+    log.info("%d days listed, %d candidate products", len(days), len(candidates))
+    with cf.ThreadPoolExecutor(workers) as ex:
+        infos = [i for i in ex.map(product_info, candidates) if i]
+    scenes = [i for i in infos if shape(i["footprint"]).intersects(region)]
+    log.info("%d products over the region", len(scenes))
+    return scenes
