@@ -15,7 +15,8 @@ from ..core.cache import cache_dir
 from ..core.geometry import feature_collection
 from ..core.grid import DEFAULT_EPSG, Grid
 from ..core.output import write_json
-from .floodplain import HAND_DIST, HAND_MAX
+from ..core.sources import copernicus_dem, jrc_occurrence
+from .floodplain import HAND_DIST, HAND_MAX, floodplain_mask
 from .sar import WATER_DB, detect_water
 from .sentinel1 import scene_date, sigma0_on_grid
 from .weekly import MIN_COVERAGE, MIN_OPEN
@@ -189,3 +190,22 @@ def _process(
         "valid": valid,
         "coverage": float(cov),
     }
+
+
+def _floodplain(
+    st: _State, ref: np.ndarray, rivers: Sequence, cfg: FloodSettings
+) -> np.ndarray:
+    f = cache_dir("flood", "floodplain") / f"{st.site.id}-{st.grid.key}.npz"
+    if f.exists():
+        z = np.load(f)
+        dem, jrc = z["dem"], z["jrc"]
+    else:
+        dem, jrc = copernicus_dem(st.grid), jrc_occurrence(st.grid)
+        np.savez_compressed(f, dem=dem, jrc=jrc)
+    lines = st.grid.rasterize(
+        [st.grid.to_projected(r) for r in rivers], all_touched=True
+    )
+    seeds = ref | lines | (np.nan_to_num(jrc) >= cfg.jrc_min)
+    if not (seeds & np.isfinite(dem)).any():
+        return np.ones(st.grid.shape, bool)
+    return floodplain_mask(dem, seeds, st.grid.res, cfg.hand_max, cfg.hand_dist)
