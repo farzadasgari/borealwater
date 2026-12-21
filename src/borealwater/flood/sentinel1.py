@@ -91,3 +91,7 @@ def find_scenes(
     scenes = [i for i in infos if shape(i["footprint"]).intersects(region)]
     log.info("%d products over the region", len(scenes))
     return scenes
+
+
+def coverage(scene: dict, footprint) -> float:
+    return shape(scene["footprint"]).intersection(footprint).area / footprint.area
