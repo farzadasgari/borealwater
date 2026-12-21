@@ -1,13 +1,18 @@
 from __future__ import annotations
-from dataclasses import dataclass
-from collections.abc import Collection, Sequence
-import re
-from dataclasses import dataclass, field
-import numpy as np
-from ..core.grid import DEFAULT_EPSG, Grid
 
-from ..core.grid import DEFAULT_EPSG
+import re
+from collections.abc import Collection, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+from shapely.geometry import box
+from shapely.ops import unary_union
+
 from .. import __version__
+from ..core.geometry import as_multipolygon, feature, feature_collection
+from ..core.grid import DEFAULT_EPSG, Grid
+from ..core.output import write_json
 from .floodplain import HAND_DIST, HAND_MAX
 from .sar import WATER_DB
 from .weekly import MIN_COVERAGE, MIN_OPEN
@@ -73,3 +78,51 @@ class _State:
     footprint: object
     ref: list = field(default_factory=list)
     weeks: dict = field(default_factory=dict)
+
+
+@dataclass
+class FloodResult:
+    metadata: dict
+    dates: list[str]
+    sites: list[dict]
+    timeseries: dict[str, list[dict]]
+    extent: list[dict]
+    reference: list[dict]
+    frequency: list[dict]
+    layers: dict[str, dict] = field(default_factory=dict, repr=False)
+
+    def peak(self, site_id: str) -> dict | None:
+        """The week with the largest flood (excess) area at a site."""
+        rows = [r for r in self.timeseries[site_id] if r.get("excess_ha") is not None]
+        return max(rows, key=lambda r: r["excess_ha"]) if rows else None
+
+    def to_files(self, out_dir: str | Path) -> list[Path]:
+        """Write ``index.json``, ``extent.json``, ``reference_water.json`` and ``frequency.json``."""
+        out = Path(out_dir)
+        meta = self.metadata
+        return [
+            write_json(
+                out / "index.json",
+                {
+                    "metadata": meta,
+                    "dates": self.dates,
+                    "sites": self.sites,
+                    "timeseries": self.timeseries,
+                },
+            ),
+            write_json(out / "extent.json", feature_collection(self.extent, meta)),
+            write_json(
+                out / "reference_water.json", feature_collection(self.reference, meta)
+            ),
+            write_json(
+                out / "frequency.json",
+                feature_collection(
+                    self.frequency,
+                    {
+                        **meta,
+                        "period": meta["period"],
+                        "frequency_of": "weeks with data",
+                    },
+                ),
+            ),
+        ]
