@@ -1,6 +1,9 @@
 from __future__ import annotations
 from dataclasses import dataclass
+from collections.abc import Collection, Sequence
+import re
 
+from ..core.grid import DEFAULT_EPSG
 from .. import __version__
 from .floodplain import HAND_DIST, HAND_MAX
 from .sar import WATER_DB
@@ -36,6 +39,7 @@ class FloodSettings:
         WINTER_MONTHS  #: weeks in these months are flagged "Low (winter)"
     )
 
+
 @dataclass(frozen=True)
 class FloodSite:
     id: str
@@ -44,3 +48,13 @@ class FloodSite:
     center: tuple[float, float] | None = None
     zoom: float = 10
     description: dict | None = None
+
+
+@dataclass
+class FloodRegion:
+    sites: Sequence[FloodSite]
+    land: object | None = None
+    rivers: Sequence = ()
+    orbits: Collection[int] | None = None
+    pass_time: re.Pattern | None = None
+    epsg: int = DEFAULT_EPSG
