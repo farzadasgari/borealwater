@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import re
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
@@ -16,6 +17,8 @@ from ..core.output import write_json
 from .floodplain import HAND_DIST, HAND_MAX
 from .sar import WATER_DB
 from .weekly import MIN_COVERAGE, MIN_OPEN
+
+log = logging.getLogger(__name__)
 
 RES = 40  # grid, metres
 JRC_MIN = 10  # % water occurrence 1984-2021 that marks a river or lake
@@ -126,3 +129,20 @@ class FloodResult:
                 ),
             ),
         ]
+
+
+def _prepare(site: FloodSite, region: FloodRegion, res: float = RES) -> _State:
+    grid = Grid.from_lonlat_bbox(site.bbox, res, region.epsg)
+    aoi = box(*site.bbox)
+    keep = aoi.intersection(region.land) if region.land is not None else aoi
+    mask = grid.rasterize([grid.to_projected(keep)])
+    lon, lat = grid.lonlat_centers()
+    log.info(
+        "%s: grid %d x %d at %d m, %.0f km2 on land",
+        site.id,
+        grid.shape[1],
+        grid.shape[0],
+        res,
+        mask.sum() * grid.pixel_area_ha() / 100,
+    )
+    return _State(site, grid, mask, lon, lat, aoi)
