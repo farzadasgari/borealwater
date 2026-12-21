@@ -1,7 +1,9 @@
 from __future__ import annotations
 import datetime as dt
 import logging
+import urllib.parse
 import re
+from ..core.access import http_get
 
 log = logging.getLogger(__name__)
 
@@ -24,3 +26,17 @@ def relative_orbit(product_name: str) -> int | None:
 
 def scene_date(scene: dict) -> dt.date:
     return dt.date.fromisoformat(scene["startTime"][:10])
+
+
+def list_day(day: dt.date) -> list[str]:
+    out, token = [], None
+    while True:
+        url = f"{BUCKET}/?list-type=2&delimiter=/&prefix=GRD/{day.year}/{day.month}/{day.day}/IW/DV/"
+        if token:
+            url += "&continuation-token=" + urllib.parse.quote(token)
+        xml = http_get(url).decode()
+        out += re.findall(r"<Prefix>(GRD/[^<]+/)</Prefix>", xml)
+        m = re.search(r"<NextContinuationToken>([^<]+)</NextContinuationToken>", xml)
+        if not m:
+            return out
+        token = m.group(1)
