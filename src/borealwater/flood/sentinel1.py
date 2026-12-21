@@ -1,13 +1,17 @@
 from __future__ import annotations
+
 import concurrent.futures as cf
+import datetime as dt
+import json
+import logging
+import re
+import urllib.parse
+import xml.etree.ElementTree as ET
 from collections.abc import Collection, Iterable
 
-import datetime as dt
-import logging
-import urllib.parse
-import re
-import json
+import numpy as np
 from shapely.geometry import shape
+
 from ..core.access import http_get
 from ..core.cache import cache_dir
 
@@ -95,3 +99,21 @@ def find_scenes(
 
 def coverage(scene: dict, footprint) -> float:
     return shape(scene["footprint"]).intersection(footprint).area / footprint.area
+
+
+def calibration(
+    path: str, pol: str = "vv"
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """sigmaNought look-up table of a product: (lines, pixels, values[lines, pixels])."""
+    root = ET.fromstring(
+        http_get(f"{BUCKET}/{path}/annotation/calibration/calibration-iw-{pol}.xml")
+    )
+    lines, pixels, values = [], None, []
+    for v in root.iter("calibrationVector"):
+        lines.append(int(v.findtext("line")))
+        px = np.array(v.findtext("pixel").split(), dtype=float)
+        sg = np.array(v.findtext("sigmaNought").split(), dtype=float)
+        if pixels is None:
+            pixels = px
+        values.append(np.interp(pixels, px, sg))
+    return np.array(lines, float), pixels, np.array(values)
