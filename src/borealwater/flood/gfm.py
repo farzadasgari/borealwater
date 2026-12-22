@@ -1,3 +1,17 @@
+"""Comparison with Copernicus Global Flood Monitoring (GFM).
+
+GFM (part of the Copernicus Emergency Management Service) maps floods in every
+Sentinel-1 scene with an ensemble of three algorithms. Its layers are open on
+the EODC STAC catalogue (``stac.eodc.eu``) as Cloud-Optimised GeoTIFFs in the
+Equi7 grid at 20 m, so the same acquisition that borealwater used for a week
+can be looked up and compared pixel by pixel.
+
+GFM leaves out pixels where radar cannot see floods reliably (its exclusion
+mask: dense forest, built-up land, radar shadow, permanently low backscatter).
+The comparison therefore counts both maps only where GFM gives an answer, and
+reports separately how much of each site GFM excludes.
+"""
+
 from __future__ import annotations
 
 import datetime as dt
@@ -18,6 +32,7 @@ NODATA = 255
 
 
 def scene_time(scene_id: str) -> dt.datetime:
+    """Start time of a Sentinel-1 product from its name (``..._20250210T042557_...``)."""
     m = re.search(r"_(\d{8}T\d{6})_", scene_id)
     if not m:
         raise ValueError(f"no start time in {scene_id!r}")
@@ -27,6 +42,7 @@ def scene_time(scene_id: str) -> dt.datetime:
 def search(
     bbox: tuple[float, float, float, float], when: dt.datetime, tolerance_s: int = 90
 ) -> list[dict]:
+    """GFM items (STAC features) over a lon/lat ``bbox`` for the acquisition starting at ``when`` (UTC)."""
     t0 = (when - dt.timedelta(seconds=tolerance_s)).strftime("%Y-%m-%dT%H:%M:%SZ")
     t1 = (when + dt.timedelta(seconds=tolerance_s)).strftime("%Y-%m-%dT%H:%M:%SZ")
     body = json.dumps(
@@ -45,6 +61,11 @@ def search(
 
 
 def on_grid(items: list[dict], grid: Grid) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """GFM ensemble flood extent and exclusion mask on ``grid`` (majority of the 20 m pixels per cell).
+
+    Returns ``flood``, ``excluded`` and ``covered`` boolean arrays; ``covered`` is
+    False where no item has data.
+    """
     flood = np.zeros(grid.shape, bool)
     excluded = np.zeros(grid.shape, bool)
     covered = np.zeros(grid.shape, bool)
@@ -64,6 +85,14 @@ def on_grid(items: list[dict], grid: Grid) -> tuple[np.ndarray, np.ndarray, np.n
 
 
 def compare(result, site_id: str, workers: int = 6) -> list[dict]:
+    """Week-by-week comparison of a :class:`~borealwater.flood.FloodResult` site with GFM.
+
+    For every week with a flood map, the GFM layers of the same Sentinel-1
+    acquisition are read onto the site grid. Areas (ha) are counted on the
+    land pixels where GFM gives an answer: ``ours_ha`` (borealwater flood
+    polygons), ``gfm_ha`` and ``both_ha`` (flooded in both). ``gfm_answer_pct``
+    is the share of the site's land that GFM does not exclude.
+    """
     from shapely.geometry import shape
 
     layers = result.layers[site_id]
