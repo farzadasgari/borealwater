@@ -1,5 +1,11 @@
-from __future__ import annotations
+"""End-to-end weekly flood mapping for a set of sites: :func:`run`.
 
+For every site the pipeline builds a 40 m UTM grid, finds the Sentinel-1
+passes that cover it, maps open water in each pass, derives the normal
+(summer reference) water and the floodplain, and then keeps one trustworthy
+scene per week. The result holds per-week areas, flood polygons, reference
+water and a flood-frequency layer, and writes them as GeoJSON/JSON files.
+"""
 
 from __future__ import annotations
 
@@ -43,6 +49,13 @@ WINTER_MONTHS = (12, 1, 2, 3)
 
 @dataclass(frozen=True)
 class FloodSettings:
+    """Every method choice of the flood pipeline. The defaults are the ones used in the paper.
+
+    Change one with ``run(..., threshold_db=-19)`` or pass a whole object:
+    ``run(..., settings=FloodSettings(hand_max=3))``. The settings used are
+    written into the output metadata.
+    """
+
     threshold_db: float = WATER_DB  #: VV sigma0 below this (dB) is water
     min_coverage: float = MIN_COVERAGE  #: share of the site a pass must cover
     min_open: int = (
@@ -66,6 +79,8 @@ class FloodSettings:
 
 @dataclass(frozen=True)
 class FloodSite:
+    """A flood-monitoring site: a lon/lat box (``west, south, east, north``)."""
+
     id: str
     name: str
     bbox: tuple[float, float, float, float]
@@ -76,6 +91,13 @@ class FloodSite:
 
 @dataclass
 class FloodRegion:
+    """Sites plus the region's helpers: land outline, river lines and the passes to search.
+
+    ``land`` (lon/lat geometry) keeps sea out of the analysis; ``rivers``
+    (lon/lat lines) seed the floodplain together with JRC water; ``orbits`` and
+    ``pass_time`` make the scene search fast (see :func:`.sentinel1.find_scenes`).
+    """
+
     sites: Sequence[FloodSite]
     land: object | None = None
     rivers: Sequence = ()
@@ -98,6 +120,8 @@ class _State:
 
 @dataclass
 class FloodResult:
+    """Output of :func:`run`. ``timeseries[site_id]`` is one row per week."""
+
     metadata: dict
     dates: list[str]
     sites: list[dict]
@@ -162,6 +186,7 @@ def _prepare(site: FloodSite, region: FloodRegion, res: float = RES) -> _State:
 
 
 def _cached_sigma0(scene: dict, st: _State) -> np.ndarray | None:
+    """sigma0 on the site grid, kept as float16 (about 0.004 dB) so method changes rerun in seconds."""
     f = (
         cache_dir("flood", "sigma0", f"{st.site.id}-{st.grid.key}")
         / f"{scene['id']}.npy"
@@ -173,7 +198,7 @@ def _cached_sigma0(scene: dict, st: _State) -> np.ndarray | None:
     if s0 is None:
         np.save(f, np.zeros(1, np.float16))
         return None
-    s0 = s0.astype(np.float16)
+    s0 = s0.astype(np.float16)  # same precision on the first run as on cached reruns
     np.save(f, s0)
     return s0.astype(np.float32)
 
@@ -183,7 +208,7 @@ def _process(
 ) -> dict | None:
     try:
         s0 = _cached_sigma0(scene, st)
-    except Exception as e:
+    except Exception as e:  # one broken product must not stop a run
         log.warning("%s / %s failed: %s", scene["id"], st.site.id, e)
         return None
     if s0 is None:
@@ -222,6 +247,7 @@ def _floodplain(
 
 
 def _reference(results: list[dict], shape: tuple[int, int]) -> np.ndarray:
+    """Normal water: water in at least half of the summer scenes that saw the pixel."""
     if not results:
         return np.zeros(shape, bool)
     water = np.sum([r["water"] for r in results], axis=0)
@@ -244,6 +270,7 @@ def frequency_cells(
     cell: float = FREQ_CELL,
     min_pct: float = 5,
 ) -> list[dict]:
+    """Share of observed weeks with flood water, on ``cell`` m squares (cells >= ``min_pct`` % only)."""
     k = int(cell // grid.res)
     h, w = (grid.shape[0] // k) * k, (grid.shape[1] // k) * k
     ex = excess_count[:h, :w].reshape(h // k, k, w // k, k).sum(axis=(1, 3))
@@ -273,6 +300,13 @@ def run(
     workers: int = 8,
     **overrides,
 ) -> FloodResult:
+    """Weekly flood extent for every site of ``region`` from ``start`` to ``end``.
+
+    The July-August scenes of ``ref_year`` define the normal water. Weeks run
+    Monday to Sunday; each keeps the scene in which normal water looks most
+    open, and weeks under ``min_open`` % open are reported as "Ice or wind".
+    Any :class:`FloodSettings` field can be given as a keyword, e.g. ``threshold_db=-19``.
+    """
     cfg = replace(settings or FloodSettings(), **overrides)
     start = dt.date.fromisoformat(str(start))
     end = dt.date.fromisoformat(str(end))
