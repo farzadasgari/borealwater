@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 from rasterio.enums import Resampling
 
-from ..core.grid import Grid
+from ..core.grid import Grid, reproject_geometry
 from ..core.sources import warp_to_grid
 
 STAC_SEARCH = "https://stac.eodc.eu/api/v1/search"
@@ -61,3 +61,49 @@ def on_grid(items: list[dict], grid: Grid) -> tuple[np.ndarray, np.ndarray, np.n
         flood[ok] = f[ok] > 0.5
         excluded |= np.nan_to_num(e) > 0.5
     return flood, excluded, covered
+
+
+def compare(result, site_id: str, workers: int = 6) -> list[dict]:
+    from shapely.geometry import shape
+
+    layers = result.layers[site_id]
+    grid: Grid = layers["grid"]
+    land = layers["mask"]
+    ha = grid.res**2 / 1e4
+    bbox = next(s["bbox"] for s in result.sites if s["id"] == site_id)
+    polygons = {
+        f["properties"]["date"]: shape(f["geometry"])
+        for f in result.extent
+        if f["properties"]["site"] == site_id
+    }
+    weeks = [r for r in result.timeseries[site_id] if r.get("excess_ha") is not None]
+
+    def one(row: dict) -> dict:
+        out = {
+            "date": row["date"],
+            "acquired": row["acquired"],
+            "scene": row["scene"],
+            "gfm_items": [],
+        }
+        items = search(bbox, scene_time(row["scene"]))
+        if not items:
+            return out
+        flood, excluded, covered = on_grid(items, grid)
+        answer = land & covered & ~excluded
+        ours = np.zeros(grid.shape, bool)
+        if row["date"] in polygons:
+            ours = grid.rasterize(
+                [reproject_geometry(polygons[row["date"]], 4326, grid.epsg)]
+            )
+        ours &= answer
+        gfm = flood & answer
+        return out | {
+            "gfm_items": [it["id"] for it in items],
+            "gfm_answer_pct": round(100 * float(answer.sum() / land.sum()), 1),
+            "ours_ha": round(float(ours.sum() * ha)),
+            "gfm_ha": round(float(gfm.sum() * ha)),
+            "both_ha": round(float((ours & gfm).sum() * ha)),
+        }
+
+    with ThreadPoolExecutor(workers) as ex:
+        return list(ex.map(one, weeks))
