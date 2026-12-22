@@ -1,9 +1,14 @@
 from __future__ import annotations
 
+
+from __future__ import annotations
+
+import concurrent.futures as cf
+import datetime as dt
 import logging
 import re
 from collections.abc import Collection, Sequence
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
@@ -23,8 +28,8 @@ from ..core.output import write_json
 from ..core.sources import copernicus_dem, jrc_occurrence
 from .floodplain import HAND_DIST, HAND_MAX, floodplain_mask
 from .sar import WATER_DB, detect_water
-from .sentinel1 import scene_date, sigma0_on_grid
-from .weekly import MIN_COVERAGE, MIN_OPEN
+from .sentinel1 import coverage, find_scenes, scene_date, sigma0_on_grid
+from .weekly import MIN_COVERAGE, MIN_OPEN, open_share, pick_scene, week_starts
 
 log = logging.getLogger(__name__)
 
@@ -256,3 +261,219 @@ def frequency_cells(
             )
         )
     return out
+
+
+def run(
+    region: FloodRegion,
+    start: str | dt.date,
+    end: str | dt.date,
+    ref_year: int,
+    settings: FloodSettings | None = None,
+    *,
+    workers: int = 8,
+    **overrides,
+) -> FloodResult:
+    cfg = replace(settings or FloodSettings(), **overrides)
+    start = dt.date.fromisoformat(str(start))
+    end = dt.date.fromisoformat(str(end))
+    states = [_prepare(s, region, cfg.res) for s in region.sites]
+    days = [start + dt.timedelta(days=k) for k in range((end - start).days + 1)]
+    ref_days = [
+        d
+        for m in cfg.ref_months
+        for k in range(31)
+        if (d := dt.date(ref_year, m, 1) + dt.timedelta(days=k)).month == m
+    ]
+    scenes = find_scenes(
+        days + ref_days,
+        unary_union([st.footprint for st in states]),
+        region.orbits,
+        region.pass_time,
+        workers,
+    )
+    weeks = week_starts(start, end)
+
+    jobs = []
+    for st in states:
+        cands = [sc for sc in scenes if coverage(sc, st.footprint) >= cfg.min_coverage]
+        for sc in cands:
+            d = scene_date(sc)
+            if d.year == ref_year and d.month in cfg.ref_months:
+                jobs.append(("ref", None, sc, st))
+            for w in weeks:
+                if w <= d < w + dt.timedelta(days=7):
+                    jobs.append(("week", w, sc, st))
+
+    def work(job):
+        return job, _process(job[2], job[3], cfg.threshold_db, cfg.min_coverage)
+
+    with cf.ThreadPoolExecutor(workers) as ex:
+        for (kind, week, _, st), res in ex.map(work, jobs):
+            if res is None:
+                continue
+            if kind == "ref":
+                st.ref.append(res)
+            else:
+                st.weeks.setdefault(week, []).append(res)
+
+    return _summarise(states, region, start, end, ref_year, weeks, cfg)
+
+
+def _summarise(states, region, start, end, ref_year, weeks, cfg: FloodSettings):
+    dates = [w.isoformat() for w in weeks]
+    meta = {
+        "demo": False,
+        "source": "Copernicus Sentinel-1 GRD (IW, VV), AWS Open Data s3://sentinel-s1-l1c",
+        "processing_level": "Experimental: VV backscatter threshold, no terrain correction",
+        "quality": "Experimental",
+        "generated_by": f"borealwater {__version__} (borealwater.flood)",
+        "method": (
+            f"Calibrated VV sigma0 at {cfg.res:g} m (4x4 multilook, 3x3 median), water where sigma0 < {cfg.threshold_db:g} dB. "
+            f"Reference water: water in at least half of the July-August {ref_year} scenes. "
+            f"Flood (excess) water: water outside the reference on the floodplain (at most {cfg.hand_max:g} m above the "
+            "nearest river or lake, Copernicus DEM GLO-30 and JRC Global Surface Water). One scene per site and week: "
+            f"the one in which the rivers and lakes look most open; weeks under {cfg.min_open} % open (ice or wind) are left empty."
+        ),
+        "limits": [
+            "Water under trees (flooded forest) is mostly missed.",
+            "Wind can hide open water; wet snow and smooth frozen ground can look like water (winter weeks are low confidence).",
+            "No terrain correction: positions can shift by up to about 100 m.",
+        ],
+        "attribution": (
+            f"Contains modified Copernicus Sentinel data {start.year}-{ref_year}. Copernicus DEM GLO-30 (c) DLR e.V. 2010-2014 "
+            "and (c) Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA. "
+            "JRC Global Surface Water (Pekel et al. 2016, Nature)."
+        ),
+        "units": "ha",
+        "period": f"{start.isoformat()} to {end.isoformat()}",
+        "sensor": "Sentinel-1 C-band SAR (VV)",
+        "date_kind": "week",
+        "reference_year": ref_year,
+    }
+    result = FloodResult(meta, dates, [], {}, [], [], [])
+    used: set[str] = set()
+    for st in states:
+        s, grid = st.site, st.grid
+        ha = grid.pixel_area_ha()
+        ref = _reference(st.ref, grid.shape)
+        plain = _floodplain(st, ref, region.rivers, cfg)
+        geom = _lonlat_multipolygon(ref, grid, 0.5)
+        if geom is not None:
+            result.reference.append(
+                feature(
+                    geom,
+                    {
+                        "site": s.id,
+                        "name": s.name,
+                        "kind": "reference",
+                        "area_ha": round(float(ref.sum() * ha)),
+                        "scenes": len(st.ref),
+                    },
+                )
+            )
+        series = []
+        excess_count = np.zeros(grid.shape, np.int32)
+        seen = np.zeros(grid.shape, np.int32)
+        for w in weeks:
+            candidates = st.weeks.get(w, [])
+            for r in candidates:
+                r["open_ref"] = open_share(r["water"], r["valid"], ref)
+            r = pick_scene(candidates, min_open=None)
+            if r is None or (
+                r["open_ref"] is not None and r["open_ref"] < cfg.min_open
+            ):
+                row = {
+                    "date": w.isoformat(),
+                    "flooded_area_ha": None,
+                    "excess_ha": None,
+                    "quality": "No data" if r is None else "Ice or wind",
+                }
+                if r is not None:
+                    row.update(
+                        acquired=r["date"], open_ref_pct=r["open_ref"], scene=r["id"]
+                    )
+                series.append(row)
+                continue
+            used.add(r["id"])
+            excess = r["water"] & ~ref & plain
+            excess_count += excess
+            seen += r["valid"]
+            area, ex = float((r["water"] & (ref | plain)).sum() * ha), float(
+                excess.sum() * ha
+            )
+            if w.month in cfg.winter_months:
+                q = "Low (winter)"
+            else:
+                q = (
+                    "Good"
+                    if r["coverage"] > 0.97 and (r["open_ref"] or 0) >= 80
+                    else "Moderate"
+                )
+            series.append(
+                {
+                    "date": w.isoformat(),
+                    "acquired": r["date"],
+                    "flooded_area_ha": round(area),
+                    "excess_ha": round(ex),
+                    "quality": q,
+                    "coverage_pct": round(r["coverage"] * 100),
+                    "open_ref_pct": r["open_ref"],
+                    "scene": r["id"],
+                }
+            )
+            geom = _lonlat_multipolygon(excess, grid, cfg.min_poly_ha)
+            if geom is not None:
+                result.extent.append(
+                    feature(
+                        geom,
+                        {
+                            "site": s.id,
+                            "name": s.name,
+                            "date": w.isoformat(),
+                            "acquired": r["date"],
+                            "kind": "flood",
+                            "area_ha": round(area),
+                            "excess_ha": round(ex),
+                            "sensor": "Sentinel-1 (VV)",
+                            "quality": q,
+                        },
+                    )
+                )
+        result.timeseries[s.id] = series
+        result.sites.append(
+            {
+                "id": s.id,
+                "name": s.name,
+                "center": list(s.center or box(*s.bbox).centroid.coords[0]),
+                "zoom": s.zoom,
+                "bbox": list(s.bbox),
+                "reference_ha": round(float(ref.sum() * ha)),
+                "description": s.description or {},
+            }
+        )
+        result.frequency.extend(
+            frequency_cells(grid, excess_count, seen, s.id, cfg.freq_cell)
+        )
+        result.layers[s.id] = {
+            "grid": grid,
+            "mask": st.mask,
+            "reference": ref,
+            "floodplain": plain,
+            "excess_weeks": excess_count,
+            "seen_weeks": seen,
+        }
+        peak = result.peak(s.id)
+        if peak:
+            log.info(
+                "%s: reference %.0f ha, peak excess %s ha on %s",
+                s.id,
+                ref.sum() * ha,
+                peak["excess_ha"],
+                peak["acquired"],
+            )
+    ref_ids = {r["id"] for st in states for r in st.ref}
+    meta["settings"] = asdict(cfg)
+    meta["scenes_used"] = len(used | ref_ids)
+    meta["scenes_weekly"] = len(used)
+    meta["scenes_reference"] = len(ref_ids)
+    return result
