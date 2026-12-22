@@ -4,6 +4,13 @@ import datetime as dt
 import json
 import re
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+
+import numpy as np
+from rasterio.enums import Resampling
+
+from ..core.grid import Grid
+from ..core.sources import warp_to_grid
 
 STAC_SEARCH = "https://stac.eodc.eu/api/v1/search"
 COLLECTION = "GFM"
@@ -35,3 +42,22 @@ def search(
     )
     with urllib.request.urlopen(req, timeout=60) as r:
         return json.load(r)["features"]
+
+
+def on_grid(items: list[dict], grid: Grid) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    flood = np.zeros(grid.shape, bool)
+    excluded = np.zeros(grid.shape, bool)
+    covered = np.zeros(grid.shape, bool)
+    for it in items:
+        a = it["assets"]
+        f = warp_to_grid(
+            a["ensemble_flood_extent"]["href"], grid, Resampling.average, nodata=NODATA
+        )
+        e = warp_to_grid(
+            a["exclusion_mask"]["href"], grid, Resampling.average, nodata=NODATA
+        )
+        ok = np.isfinite(f)
+        covered |= ok
+        flood[ok] = f[ok] > 0.5
+        excluded |= np.nan_to_num(e) > 0.5
+    return flood, excluded, covered
