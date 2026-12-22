@@ -22,7 +22,7 @@ import importlib
 
 __version__ = "0.1.0.dev0"
 
-_SUBMODULES = ()
+_SUBMODULES = ("core", "flood")
 
 __all__ = ["__version__", *_SUBMODULES]
 
