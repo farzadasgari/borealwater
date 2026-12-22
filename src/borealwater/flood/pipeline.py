@@ -12,7 +12,12 @@ from shapely.ops import unary_union
 
 from .. import __version__
 from ..core.cache import cache_dir
-from ..core.geometry import feature_collection
+from ..core.geometry import (
+    as_multipolygon,
+    feature,
+    feature_collection,
+    mask_to_geometry,
+)
 from ..core.grid import DEFAULT_EPSG, Grid
 from ..core.output import write_json
 from ..core.sources import copernicus_dem, jrc_occurrence
@@ -209,3 +214,45 @@ def _floodplain(
     if not (seeds & np.isfinite(dem)).any():
         return np.ones(st.grid.shape, bool)
     return floodplain_mask(dem, seeds, st.grid.res, cfg.hand_max, cfg.hand_dist)
+
+
+def _reference(results: list[dict], shape: tuple[int, int]) -> np.ndarray:
+    if not results:
+        return np.zeros(shape, bool)
+    water = np.sum([r["water"] for r in results], axis=0)
+    seen = np.sum([r["valid"] for r in results], axis=0)
+    return (water / np.maximum(seen, 1) >= 0.5) & (seen > 0)
+
+
+def _lonlat_multipolygon(mask: np.ndarray, grid: Grid, min_ha: float) -> dict | None:
+    g = mask_to_geometry(
+        mask, grid.transform, min_ha, simplify=grid.res * 0.6, connectivity=8
+    )
+    return None if g is None else as_multipolygon(grid.to_lonlat(g))
+
+
+def frequency_cells(
+    grid: Grid,
+    excess_count: np.ndarray,
+    seen: np.ndarray,
+    site_id: str,
+    cell: float = FREQ_CELL,
+    min_pct: float = 5,
+) -> list[dict]:
+    k = int(cell // grid.res)
+    h, w = (grid.shape[0] // k) * k, (grid.shape[1] // k) * k
+    ex = excess_count[:h, :w].reshape(h // k, k, w // k, k).sum(axis=(1, 3))
+    sn = seen[:h, :w].reshape(h // k, k, w // k, k).sum(axis=(1, 3))
+    out = []
+    for i, j in zip(*np.nonzero(sn > 0), strict=True):
+        pct = 100 * ex[i, j] / sn[i, j]
+        if pct < min_pct:
+            continue
+        x0, y0 = grid.bounds[0] + j * cell, grid.bounds[3] - (i + 1) * cell
+        out.append(
+            feature(
+                grid.to_lonlat(box(x0, y0, x0 + cell, y0 + cell)),
+                {"site": site_id, "frequency_pct": int(round(pct))},
+            )
+        )
+    return out
