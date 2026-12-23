@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import hashlib
 import logging
-from dataclasses import dataclass
-from pathlib import Path
+from dataclasses import dataclass, field
+import numpy as np
 
 from .. import __version__
+from ..core.grid import Grid
 from .baci import CLEAR_EFFECT, WEAK_EFFECT
 from .zones import BUFFER, REF_GAP, SITE_RADIUS
 
@@ -60,3 +61,14 @@ class WetlandSite:
     works: str | None = None
     restoration_date: str | None = None
     description: dict | None = None
+
+
+@dataclass
+class _State:
+    site: WetlandSite
+    grid: Grid
+    zones: dict
+    cell: np.ndarray
+    cells: list
+    cfg: WetlandSettings = field(default_factory=WetlandSettings)
+    years: dict = field(default_factory=dict)
