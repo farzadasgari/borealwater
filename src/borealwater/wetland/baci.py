@@ -45,3 +45,19 @@ def classify_effect(
     if effect is None:
         return None
     return "clear" if effect > clear else "weak" if effect > weak else "none"
+
+
+def yearly_differences(
+    series: Iterable[Mapping],
+    site_key: str,
+    reference_key: str,
+    period: tuple[int, int],
+    year_key: str = "year",
+) -> list[float]:
+    out = []
+    for rec in series:
+        year = int(str(rec[year_key])[:4])
+        s, r = rec.get(site_key), rec.get(reference_key)
+        if period[0] <= year <= period[1] and s is not None and r is not None:
+            out.append(float(s) - float(r))
+    return out
