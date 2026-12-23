@@ -61,3 +61,15 @@ def yearly_differences(
         if period[0] <= year <= period[1] and s is not None and r is not None:
             out.append(float(s) - float(r))
     return out
+
+
+@dataclass(frozen=True)
+class BaciUncertainty:
+    effect: float
+    low: float
+    high: float
+    level: float
+    p_value: float
+    n_permutations: int
+    n_before: int
+    n_after: int
