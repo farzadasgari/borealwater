@@ -1,0 +1,49 @@
+from __future__ import annotations
+
+import hashlib
+import logging
+from dataclasses import dataclass
+from pathlib import Path
+
+from .. import __version__
+from .baci import CLEAR_EFFECT, WEAK_EFFECT
+from .zones import BUFFER, REF_GAP, SITE_RADIUS
+
+log = logging.getLogger(__name__)
+
+RES = 20  # metres
+HALF_SIZE = 9000  # analysis box half-width, metres
+CELL = 200  # map cells, metres
+MAX_CLOUD = 40  # tile cloud cover, %
+MIN_CLEAR = 0.6  # share of the site that must be clear for a scene to count
+MONTHS = (6, 7, 8)
+
+
+@dataclass(frozen=True)
+class WetlandSettings:
+    res: float = RES  #: pixel size, metres
+    half_size: float = HALF_SIZE  #: half-width of the square analysis box, metres
+    cell: float = CELL  #: map-cell size, metres (a multiple of ``res``)
+    max_cloud: float = MAX_CLOUD  #: skip scenes with more tile cloud (%)
+    min_clear: float = (
+        MIN_CLEAR  #: share of the site that must be clear for a scene to count
+    )
+    months: tuple[int, ...] = MONTHS  #: months that make up a "summer"
+    site_radius: float = (
+        SITE_RADIUS  #: the site patch must touch this circle around the centre, metres
+    )
+    buffer: float = BUFFER  #: width of the buffer ring, metres
+    ref_gap: float = REF_GAP  #: minimum distance between site and reference, metres
+    clear_effect: float = CLEAR_EFFECT  #: effect above this is a clear signal
+    weak_effect: float = WEAK_EFFECT  #: effect above this is a weak signal
+
+    def scene_cache_tag(self) -> str:
+        """Extra cache-name part when a setting that changes per-scene results differs from the default."""
+        keys = (self.min_clear, self.site_radius, self.buffer, self.ref_gap)
+        if keys == (MIN_CLEAR, SITE_RADIUS, BUFFER, REF_GAP):
+            return ""
+        return "-" + hashlib.sha1(repr(keys).encode()).hexdigest()[:8]
+
+
+ASSETS = ("scl", "nir08", "swir16", "green")
+STATUS = {"clear": "green", "weak": "amber", "none": "red"}
