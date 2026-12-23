@@ -28,3 +28,12 @@ class BaciResult:
     @property
     def effect(self) -> float:
         return self.site_change - self.reference_change
+
+
+def baci_effect(
+    site_before: float,
+    site_after: float,
+    reference_before: float,
+    reference_after: float,
+) -> BaciResult:
+    return BaciResult(site_after - site_before, reference_after - reference_before)
