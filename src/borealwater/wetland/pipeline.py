@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
+from shapely.geometry import box
 
 from .. import __version__
 from ..core.geometry import feature_collection
@@ -115,3 +116,24 @@ class WetlandResult:
                 {"type": "FeatureCollection", "metadata": meta, "features": []},
             ),
         ]
+
+
+def _cells(zones: dict, grid: Grid, cell: float) -> tuple[np.ndarray, list]:
+    k = int(cell // grid.res)
+    n = grid.shape[0]
+    ids = np.full(grid.shape, -1, np.int32)
+    cells = []
+    site, buf = zones["site"], zones["buffer"]
+    for i in range(0, n, k):
+        for j in range(0, grid.shape[1], k):
+            s, b = site[i : i + k, j : j + k].mean(), buf[i : i + k, j : j + k].mean()
+            if s >= 0.5 or b >= 0.5:
+                x0, y1 = grid.bounds[0] + j * grid.res, grid.bounds[3] - i * grid.res
+                ids[i : i + k, j : j + k] = len(cells)
+                cells.append(
+                    (
+                        "site" if s >= b else "buffer",
+                        grid.to_lonlat(box(x0, y1 - cell, x0 + cell, y1)),
+                    )
+                )
+    return ids, cells
