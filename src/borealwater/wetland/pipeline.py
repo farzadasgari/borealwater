@@ -6,7 +6,7 @@ import logging
 import warnings
 from collections.abc import Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
@@ -15,14 +15,21 @@ from shapely.geometry import box
 from .. import __version__
 from ..core import sentinel2 as s2
 from ..core.cache import cache_dir
-from ..core.geometry import feature_collection
+from ..core.geometry import feature, feature_collection, mask_to_geometry
 from ..core.grid import DEFAULT_EPSG, Grid
 from ..core.masks import SCL_CLEAR
 from ..core.output import write_json
 from ..core.sources import worldcover
 from ..indices import normalized_difference
-from .baci import CLEAR_EFFECT, WEAK_EFFECT
-from .zones import BUFFER, REF_GAP, SITE_RADIUS, build_zones
+from .baci import (
+    CLEAR_EFFECT,
+    WEAK_EFFECT,
+    baci_uncertainty,
+    classify_effect,
+    period_mean,
+    yearly_differences,
+)
+from .zones import BUFFER, REF_GAP, SITE_RADIUS, build_zones, zone_mean
 
 log = logging.getLogger(__name__)
 
@@ -319,3 +326,151 @@ def _metadata(states, before, after) -> dict:
         "sources_sites": "LIFE Mires Estonia final report (Estonian Fund for Nature, 2021)",
         "attribution": "Contains modified Copernicus Sentinel data 2017-2025. ESA WorldCover 10 m 2021 v200 (Zanaga et al. 2022), CC BY 4.0.",
     }
+
+
+def _summarise(
+    states, years, before, after, cfg: WetlandSettings | None = None
+) -> WetlandResult:
+    cfg = cfg or WetlandSettings()
+    meta = _metadata(states, before, after)
+    meta["settings"] = asdict(cfg)
+    months = [f"{y}-07" for y in years]
+    index = {
+        "metadata": meta,
+        "restoration_date": meta["restoration_date"],
+        "months": months,
+        "quarters": months,
+        "sites": [],
+        "timeseries": {},
+        "assessments": {},
+    }
+    result = WetlandResult(index, [], [], [])
+    for st in states:
+        s, grid, zones = st.site, st.grid, st.zones
+        ha = grid.pixel_area_ha()
+        series = []
+        for y in years:
+            yr = st.years.get(y)
+            if yr is None:
+                series.append(
+                    {
+                        "month": f"{y}-07",
+                        "wetness_site": None,
+                        "wetness_buffer": None,
+                        "wetness_reference": None,
+                        "open_water_ha": None,
+                        "precipitation_mm": None,
+                        "scenes": 0,
+                    }
+                )
+                continue
+            series.append(
+                {
+                    "month": f"{y}-07",
+                    "wetness_site": zone_mean(yr["ndmi"], zones["site"]),
+                    "wetness_buffer": zone_mean(yr["ndmi"], zones["buffer"]),
+                    "wetness_reference": zone_mean(yr["ndmi"], zones["reference"]),
+                    "open_water_ha": round(
+                        float(((yr["water"] >= 0.5) & zones["site"]).sum() * ha), 1
+                    ),
+                    "precipitation_mm": None,
+                    "scenes": yr["scenes"],
+                }
+            )
+        index["timeseries"][s.id] = series
+
+        def change(key, series=series):
+            a, b = period_mean(series, key, before, "month"), period_mean(
+                series, key, after, "month"
+            )
+            return None if a is None or b is None else round(b - a, 4)
+
+        d = {
+            k: change(k)
+            for k in (
+                "wetness_site",
+                "wetness_buffer",
+                "wetness_reference",
+                "open_water_ha",
+            )
+        }
+        effect = (
+            None
+            if d["wetness_site"] is None or d["wetness_reference"] is None
+            else round(d["wetness_site"] - d["wetness_reference"], 4)
+        )
+        verdict = classify_effect(effect, cfg.clear_effect, cfg.weak_effect)
+        b_diff = yearly_differences(
+            series, "wetness_site", "wetness_reference", before, "month"
+        )
+        a_diff = yearly_differences(
+            series, "wetness_site", "wetness_reference", after, "month"
+        )
+        unc = baci_uncertainty(b_diff, a_diff) if b_diff and a_diff else None
+        index["assessments"][s.id] = {
+            "wetness_change_site": d["wetness_site"],
+            "wetness_change_buffer": d["wetness_buffer"],
+            "wetness_change_reference": d["wetness_reference"],
+            "open_water_change_ha": d["open_water_ha"],
+            "effect": effect,
+            "egms_point_availability_pct": None,
+            "status": STATUS.get(verdict),
+            "effect_ci95": (
+                None if unc is None else [round(unc.low, 4), round(unc.high, 4)]
+            ),
+            "p_value": None if unc is None else round(unc.p_value, 3),
+            "n_permutations": None if unc is None else unc.n_permutations,
+        }
+        west, south, east, north = grid.to_lonlat(box(*grid.bounds)).bounds
+        index["sites"].append(
+            {
+                "id": s.id,
+                "name": s.name,
+                "center": list(s.center),
+                "zoom": s.zoom,
+                "bbox": [
+                    round(west, 4),
+                    round(south, 4),
+                    round(east, 4),
+                    round(north, 4),
+                ],
+                "area_ha": round(float(zones["site"].sum() * ha)),
+                "restored_ha": s.restored_ha,
+                "ditches_km": s.ditches_km,
+                "works": s.works,
+                "description": s.description or {},
+            }
+        )
+        for kind, zone, simplify in (
+            ("restoration", "site", 40),
+            ("buffer", "buffer", 40),
+            ("reference", "reference", 60),
+        ):
+            g = mask_to_geometry(zones[zone], grid.transform, 2.0, simplify)
+            if g is not None:
+                result.boundaries.append(
+                    feature(
+                        grid.to_lonlat(g),
+                        {
+                            "site": s.id,
+                            "name": s.name,
+                            "kind": kind,
+                            "area_ha": round(float(zones[zone].sum() * ha)),
+                            "restoration_date": meta["restoration_date"],
+                        },
+                    )
+                )
+        result.wetness.extend(
+            _wetness_cells(st, years, before, after, d["wetness_reference"] or 0.0)
+        )
+        result.open_water.extend(_new_open_water(st, before, after))
+        result.layers[s.id] = {"grid": grid, "zones": zones, "years": st.years}
+        a = index["assessments"][s.id]
+        log.info(
+            "%s: site %+.3f, reference %+.3f, effect %+.3f NDMI",
+            s.id,
+            a["wetness_change_site"] or 0,
+            a["wetness_change_reference"] or 0,
+            a["effect"] or 0,
+        )
+    return result
