@@ -289,3 +289,33 @@ def run(
         )
         states.append(st)
     return _summarise(states, years, before, after, cfg)
+
+
+def _metadata(states, before, after) -> dict:
+    first = states[0].site if states else WetlandSite("", "", (0, 0))
+    return {
+        "demo": False,
+        "source": "Copernicus Sentinel-2 L2A (AWS Open Data, sentinel-cogs); ESA WorldCover 2021 v200",
+        "processing_level": "Experimental: summer NDMI medians, before-after-control-impact comparison",
+        "quality": "Experimental",
+        "generated_by": f"borealwater {__version__} (borealwater.wetland)",
+        "units": "NDMI (dimensionless, -1..1, higher = wetter); open water in ha",
+        "restoration_date": first.restoration_date,
+        "restoration_works": first.works,
+        "before": [f"{before[0]}-07", f"{before[1]}-07"],
+        "after": [f"{after[0]}-07", f"{after[1]}-07"],
+        "method": (
+            "Summer (June-August) per-pixel median NDMI = (B8A-B11)/(B8A+B11) over clear Sentinel-2 L2A pixels, 20 m. "
+            "Site: the open bog (ESA WorldCover 2021 classes 90/100) around the reserve centre; buffer: 1 km ring; "
+            "reference: other open bog in an 18 x 18 km box, at least 2 km from the site. "
+            f"Effect = change of the site minus change of the reference, {after[0]}-{after[1]} vs {before[0]}-{before[1]}."
+        ),
+        "limits": [
+            "NDMI is an indicator of surface and vegetation moisture, not the water table.",
+            "Only two before summers, and 2018 was a drought year.",
+            "The analysed area is the open bog, not the official restoration boundary.",
+            "No ground-motion (EGMS) or rainfall data yet.",
+        ],
+        "sources_sites": "LIFE Mires Estonia final report (Estonian Fund for Nature, 2021)",
+        "attribution": "Contains modified Copernicus Sentinel data 2017-2025. ESA WorldCover 10 m 2021 v200 (Zanaga et al. 2022), CC BY 4.0.",
+    }
