@@ -1,0 +1,43 @@
+from __future__ import annotations
+
+import numpy as np
+from scipy import ndimage
+
+from ..core.sources import WORLDCOVER_BOG
+
+#: Radius (m) around the centre that the site patch must touch.
+SITE_RADIUS = 4500.0
+#: Width (m) of the buffer ring.
+BUFFER = 1000.0
+#: Minimum distance (m) between site and reference.
+REF_GAP = 2000.0
+
+
+def build_zones(
+    landcover: np.ndarray,
+    res: float,
+    bog_classes=WORLDCOVER_BOG,
+    site_radius: float = SITE_RADIUS,
+    buffer: float = BUFFER,
+    ref_gap: float = REF_GAP,
+) -> dict[str, np.ndarray]:
+
+    bog = np.isin(landcover, bog_classes)
+    bog = ndimage.binary_closing(bog, structure=np.ones((5, 5)), iterations=1)
+    labels, _ = ndimage.label(bog, structure=np.ones((3, 3)))
+    rows, cols = landcover.shape
+    yy, xx = np.mgrid[0:rows, 0:cols]
+    dist = np.hypot((xx - cols / 2) * res, (yy - rows / 2) * res)
+    near = (dist <= site_radius) & (labels > 0)
+    if not near.any():
+        raise ValueError(f"no open bog within {site_radius:g} m of the centre")
+    ids = np.unique(labels[near])
+    best = max(ids, key=lambda i: int((labels == i).sum()))
+    site = (labels == best) & (dist <= site_radius + 2000)
+    site = ndimage.binary_fill_holes(site)
+    d_out = ndimage.distance_transform_edt(~site) * res
+    return {
+        "site": site,
+        "buffer": (d_out > 0) & (d_out <= buffer),
+        "reference": bog & (d_out > ref_gap),
+    }
