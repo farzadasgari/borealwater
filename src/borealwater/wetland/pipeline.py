@@ -1,3 +1,11 @@
+"""End-to-end peatland rewetting assessment: :func:`run`.
+
+Per site: a 20 m grid around the reserve, zones from ESA WorldCover, every
+June-August Sentinel-2 L2A scene of the site's tile, summer per-pixel median
+NDMI and open-water share, then the BACI effect (site change minus reference
+change, after vs before). Outputs follow the VeeSeire web app's file format.
+"""
+
 from __future__ import annotations
 
 import concurrent.futures as cf
@@ -45,6 +53,12 @@ MONTHS = (6, 7, 8)
 
 @dataclass(frozen=True)
 class WetlandSettings:
+    """Every method choice of the wetland pipeline. The defaults are the ones used in the paper.
+
+    Change one with ``run(..., min_clear=0.7)`` or pass ``settings=WetlandSettings(...)``.
+    The settings used are written into the output metadata.
+    """
+
     res: float = RES  #: pixel size, metres
     half_size: float = HALF_SIZE  #: half-width of the square analysis box, metres
     cell: float = CELL  #: map-cell size, metres (a multiple of ``res``)
@@ -75,6 +89,8 @@ STATUS = {"clear": "green", "weak": "amber", "none": "red"}
 
 @dataclass(frozen=True)
 class WetlandSite:
+    """A restored peatland, given by its centre (lon, lat) and the restoration facts."""
+
     id: str
     name: str
     center: tuple[float, float]
@@ -99,6 +115,8 @@ class _State:
 
 @dataclass
 class WetlandResult:
+    """Output of :func:`run`. ``assessments[site_id]["effect"]`` is the BACI effect in NDMI units."""
+
     index: dict
     boundaries: list[dict]
     wetness: list[dict]
@@ -136,7 +154,9 @@ class WetlandResult:
         ]
 
 
+# ---------------------------------------------------------------- preparation
 def _cells(zones: dict, grid: Grid, cell: float) -> tuple[np.ndarray, list]:
+    """Map cells over site and buffer: an id grid and ``[(zone, lon/lat polygon)]``."""
     k = int(cell // grid.res)
     n = grid.shape[0]
     ids = np.full(grid.shape, -1, np.int32)
@@ -180,6 +200,7 @@ def _prepare(
     return _State(site, grid, zones, ids, cells, cfg)
 
 
+# ---------------------------------------------------------------- scenes
 def _scenes(st: _State, years: Sequence[int], workers: int) -> list[dict]:
     tile = s2.mgrs_tile(*st.site.center)
     listed = [it for y in years for it in s2.list_items(tile, y, st.cfg.months)]
@@ -203,6 +224,7 @@ def _scenes(st: _State, years: Sequence[int], workers: int) -> list[dict]:
 
 
 def _process(item: dict, st: _State) -> dict | None:
+    """Per-scene NDMI and open-water flags (cached); ``None`` if the site is not clear enough."""
     f = (
         cache_dir(
             "wetland", "scenes", f"{st.site.id}-{st.grid.key}{st.cfg.scene_cache_tag()}"
@@ -228,7 +250,9 @@ def _process(item: dict, st: _State) -> dict | None:
             s2.reflectance(item["href"][b], st.grid, item["offset"]) for b in ASSETS[1:]
         )
         ndmi = np.where(clear, normalized_difference(nir, swir, min_sum=0.02), np.nan)
-        ndmi = ndmi.astype(np.float16).astype(np.float32)
+        ndmi = ndmi.astype(np.float16).astype(
+            np.float32
+        )  # cache precision, so reruns match the first run
         with np.errstate(invalid="ignore", divide="ignore"):
             water = np.where(
                 clear, ((green - nir) / (green + nir) > 0).astype(np.uint8), 255
@@ -246,6 +270,7 @@ def _process(item: dict, st: _State) -> dict | None:
 
 
 def summer_composites(results: list[dict], years: Sequence[int]) -> dict[int, dict]:
+    """Per year: median NDMI, share of clear looks that are open water, and the scene count."""
     out = {}
     for y in years:
         rs = [r for r in results if int(r["date"][:4]) == y]
@@ -264,11 +289,13 @@ def summer_composites(results: list[dict], years: Sequence[int]) -> dict[int, di
 
 @contextmanager
 def _quiet():
+    """Silence all-NaN / empty-slice warnings (those pixels simply stay NaN)."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)
         yield
 
 
+# ---------------------------------------------------------------- main entry
 def run(
     sites: Sequence[WetlandSite],
     years: Sequence[int] = tuple(range(2017, 2026)),
@@ -280,6 +307,10 @@ def run(
     workers: int = 10,
     **overrides,
 ) -> WetlandResult:
+    """BACI rewetting assessment of every site: ``after`` summers vs ``before`` summers (inclusive).
+
+    Any :class:`WetlandSettings` field can be given as a keyword, e.g. ``min_clear=0.7``.
+    """
     cfg = replace(settings or WetlandSettings(), **overrides)
     years = list(years)
     states = []
@@ -479,6 +510,7 @@ def _summarise(
 
 
 def _wetness_cells(st: _State, years, before, after, ref_change: float) -> list[dict]:
+    """Per map cell: yearly NDMI means and the change relative to the reference."""
     grid = st.grid
     cell = st.cfg.cell
     k = int(cell // grid.res)
@@ -524,6 +556,7 @@ def _wetness_cells(st: _State, years, before, after, ref_change: float) -> list[
 
 
 def _new_open_water(st: _State, before, after) -> list[dict]:
+    """Open water present in most after summers but rarely before (new pools behind dams)."""
     yrs, grid = st.years, st.grid
     b_years, a_years = range(before[0], before[1] + 1), range(after[0], after[1] + 1)
     if not all(y in yrs for y in (*b_years, *a_years)):
