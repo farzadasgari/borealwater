@@ -47,3 +47,16 @@ class WetlandSettings:
 
 ASSETS = ("scl", "nir08", "swir16", "green")
 STATUS = {"clear": "green", "weak": "amber", "none": "red"}
+
+
+@dataclass(frozen=True)
+class WetlandSite:
+    id: str
+    name: str
+    center: tuple[float, float]
+    zoom: float = 11.5
+    restored_ha: int | None = None
+    ditches_km: int | None = None
+    works: str | None = None
+    restoration_date: str | None = None
+    description: dict | None = None
