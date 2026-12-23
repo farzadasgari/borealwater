@@ -10,7 +10,9 @@ from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
-from shapely.geometry import box
+from rasterio.features import geometry_mask, shapes
+from scipy import ndimage
+from shapely.geometry import box, shape
 
 from .. import __version__
 from ..core import sentinel2 as s2
@@ -515,6 +517,48 @@ def _wetness_cells(st: _State, years, before, after, ref_change: float) -> list[
                     "zone": zone,
                     "values": [None if np.isnan(x) else round(float(x), 3) for x in v],
                     "change": None if np.isnan(ch) else round(float(ch), 3),
+                },
+            )
+        )
+    return out
+
+
+def _new_open_water(st: _State, before, after) -> list[dict]:
+    yrs, grid = st.years, st.grid
+    b_years, a_years = range(before[0], before[1] + 1), range(after[0], after[1] + 1)
+    if not all(y in yrs for y in (*b_years, *a_years)):
+        return []
+    with _quiet():
+        before_w = np.nanmax(np.stack([yrs[y]["water"] for y in b_years]), axis=0)
+    after_w = np.stack([yrs[y]["water"] >= 0.5 for y in a_years]).mean(axis=0)
+    new = (
+        (after_w >= 0.75)
+        & (np.nan_to_num(before_w, nan=1) < 0.2)
+        & (st.zones["site"] | st.zones["buffer"])
+    )
+    new = ndimage.binary_opening(new, structure=np.ones((2, 2)))
+    out = []
+    for geom, _ in shapes(new.astype(np.uint8), mask=new, transform=grid.transform):
+        g = shape(geom)
+        if g.area / 1e4 < 0.2:
+            continue
+        inside = geometry_mask([geom], grid.shape, grid.transform, invert=True)
+        first = next(
+            (
+                y
+                for y in range(before[1] + 1, after[1] + 1)
+                if y in yrs and (yrs[y]["water"][inside] >= 0.5).mean() > 0.5
+            ),
+            after[0],
+        )
+        out.append(
+            feature(
+                grid.to_lonlat(g),
+                {
+                    "site": st.site.id,
+                    "kind": "open_water",
+                    "first_seen": f"{first}-07",
+                    "area_ha": round(g.area / 1e4, 1),
                 },
             )
         )
