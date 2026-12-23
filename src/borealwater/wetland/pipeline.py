@@ -15,8 +15,10 @@ from ..core import sentinel2 as s2
 from ..core.cache import cache_dir
 from ..core.geometry import feature_collection
 from ..core.grid import Grid
+from ..core.masks import SCL_CLEAR
 from ..core.output import write_json
 from ..core.sources import worldcover
+from ..indices import normalized_difference
 from .baci import CLEAR_EFFECT, WEAK_EFFECT
 from .zones import BUFFER, REF_GAP, SITE_RADIUS, build_zones
 
@@ -187,3 +189,48 @@ def _scenes(st: _State, years: Sequence[int], workers: int) -> list[dict]:
         len(items),
     )
     return items
+
+
+def _process(item: dict, st: _State) -> dict | None:
+    f = (
+        cache_dir(
+            "wetland", "scenes", f"{st.site.id}-{st.grid.key}{st.cfg.scene_cache_tag()}"
+        )
+        / f"{item['id']}.npz"
+    )
+    if f.exists():
+        z = np.load(f)
+        return (
+            None
+            if z["ndmi"].size == 1
+            else {
+                "date": item["date"],
+                "ndmi": z["ndmi"].astype(np.float32),
+                "water": z["water"],
+            }
+        )
+    scl = s2.read_window(item["href"]["scl"], st.grid)
+    clear = np.isin(scl, SCL_CLEAR)
+    result = None
+    if clear[st.zones["site"]].mean() >= st.cfg.min_clear:
+        nir, swir, green = (
+            s2.reflectance(item["href"][b], st.grid, item["offset"]) for b in ASSETS[1:]
+        )
+        ndmi = np.where(clear, normalized_difference(nir, swir, min_sum=0.02), np.nan)
+        ndmi = ndmi.astype(np.float16).astype(
+            np.float32
+        )  # cache precision, so reruns match the first run
+        with np.errstate(invalid="ignore", divide="ignore"):
+            water = np.where(
+                clear, ((green - nir) / (green + nir) > 0).astype(np.uint8), 255
+            ).astype(np.uint8)
+        result = {"date": item["date"], "ndmi": ndmi, "water": water}
+    if result is None:
+        np.savez_compressed(
+            f, ndmi=np.zeros(1, np.float16), water=np.zeros(1, np.uint8)
+        )
+    else:
+        np.savez_compressed(
+            f, ndmi=result["ndmi"].astype(np.float16), water=result["water"]
+        )
+    return result
