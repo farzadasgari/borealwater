@@ -4,9 +4,9 @@ import concurrent.futures as cf
 import hashlib
 import logging
 import warnings
-from contextlib import contextmanager
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from contextlib import contextmanager
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
@@ -16,7 +16,7 @@ from .. import __version__
 from ..core import sentinel2 as s2
 from ..core.cache import cache_dir
 from ..core.geometry import feature_collection
-from ..core.grid import Grid
+from ..core.grid import DEFAULT_EPSG, Grid
 from ..core.masks import SCL_CLEAR
 from ..core.output import write_json
 from ..core.sources import worldcover
@@ -258,3 +258,34 @@ def _quiet():
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)
         yield
+
+
+def run(
+    sites: Sequence[WetlandSite],
+    years: Sequence[int] = tuple(range(2017, 2026)),
+    before: tuple[int, int] = (2017, 2018),
+    after: tuple[int, int] = (2022, 2025),
+    settings: WetlandSettings | None = None,
+    *,
+    epsg: int = DEFAULT_EPSG,
+    workers: int = 10,
+    **overrides,
+) -> WetlandResult:
+    cfg = replace(settings or WetlandSettings(), **overrides)
+    years = list(years)
+    states = []
+    for site in sites:
+        st = _prepare(site, epsg, cfg)
+        items = _scenes(st, years, workers)
+        with cf.ThreadPoolExecutor(workers) as ex:
+            results = [
+                r for r in ex.map(lambda it, st=st: _process(it, st), items) if r
+            ]
+        st.years = summer_composites(results, years)
+        log.info(
+            "%s: scenes per summer %s",
+            site.id,
+            {y: v["scenes"] for y, v in st.years.items()},
+        )
+        states.append(st)
+    return _summarise(states, years, before, after, cfg)
