@@ -3,10 +3,14 @@ from __future__ import annotations
 import hashlib
 import logging
 from dataclasses import dataclass, field
+from pathlib import Path
+
 import numpy as np
 
 from .. import __version__
+from ..core.geometry import feature_collection
 from ..core.grid import Grid
+from ..core.output import write_json
 from .baci import CLEAR_EFFECT, WEAK_EFFECT
 from .zones import BUFFER, REF_GAP, SITE_RADIUS
 
@@ -72,3 +76,42 @@ class _State:
     cells: list
     cfg: WetlandSettings = field(default_factory=WetlandSettings)
     years: dict = field(default_factory=dict)
+
+
+@dataclass
+class WetlandResult:
+    index: dict
+    boundaries: list[dict]
+    wetness: list[dict]
+    open_water: list[dict]
+    layers: dict[str, dict] = field(default_factory=dict, repr=False)
+
+    @property
+    def metadata(self) -> dict:
+        return self.index["metadata"]
+
+    @property
+    def assessments(self) -> dict[str, dict]:
+        return self.index["assessments"]
+
+    @property
+    def timeseries(self) -> dict[str, list[dict]]:
+        return self.index["timeseries"]
+
+    def to_files(self, out_dir: str | Path) -> list[Path]:
+        """Write ``index.json``, ``boundaries.json``, ``wetness.json``, ``open_water.json``, ``ground_motion.json``."""
+        out, meta = Path(out_dir), self.metadata
+        return [
+            write_json(out / "index.json", self.index),
+            write_json(
+                out / "boundaries.json", feature_collection(self.boundaries, meta)
+            ),
+            write_json(out / "wetness.json", feature_collection(self.wetness, meta)),
+            write_json(
+                out / "open_water.json", feature_collection(self.open_water, meta)
+            ),
+            write_json(
+                out / "ground_motion.json",
+                {"type": "FeatureCollection", "metadata": meta, "features": []},
+            ),
+        ]
