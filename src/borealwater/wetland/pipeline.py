@@ -474,3 +474,48 @@ def _summarise(
             a["effect"] or 0,
         )
     return result
+
+
+def _wetness_cells(st: _State, years, before, after, ref_change: float) -> list[dict]:
+    grid = st.grid
+    cell = st.cfg.cell
+    k = int(cell // grid.res)
+    n = grid.shape[0]
+    vals = np.full((len(st.cells), len(years)), np.nan)
+    for yi, y in enumerate(years):
+        yr = st.years.get(y)
+        if yr is None:
+            continue
+        with _quiet():
+            means = np.nanmean(
+                yr["ndmi"][: n // k * k, : n // k * k].reshape(n // k, k, n // k, k),
+                axis=(1, 3),
+            )
+        for ci, (_, poly) in enumerate(st.cells):
+            cx, cy = grid.to_projected(poly.centroid).coords[0]
+            i, j = int((grid.bounds[3] - cy) // cell), int(
+                (cx - grid.bounds[0]) // cell
+            )
+            if 0 <= i < means.shape[0] and 0 <= j < means.shape[1]:
+                vals[ci, yi] = means[i, j]
+    bi = [years.index(y) for y in range(before[0], before[1] + 1) if y in years]
+    ai = [years.index(y) for y in range(after[0], after[1] + 1) if y in years]
+    out = []
+    for ci, (zone, poly) in enumerate(st.cells):
+        v = vals[ci]
+        if np.isnan(v).all():
+            continue
+        with _quiet():
+            ch = np.nanmean(v[ai]) - np.nanmean(v[bi]) - ref_change
+        out.append(
+            feature(
+                poly,
+                {
+                    "site": st.site.id,
+                    "zone": zone,
+                    "values": [None if np.isnan(x) else round(float(x), 3) for x in v],
+                    "change": None if np.isnan(ch) else round(float(ch), 3),
+                },
+            )
+        )
+    return out
