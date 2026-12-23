@@ -3,6 +3,8 @@ from __future__ import annotations
 import concurrent.futures as cf
 import hashlib
 import logging
+import warnings
+from contextlib import contextmanager
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -217,9 +219,7 @@ def _process(item: dict, st: _State) -> dict | None:
             s2.reflectance(item["href"][b], st.grid, item["offset"]) for b in ASSETS[1:]
         )
         ndmi = np.where(clear, normalized_difference(nir, swir, min_sum=0.02), np.nan)
-        ndmi = ndmi.astype(np.float16).astype(
-            np.float32
-        )  # cache precision, so reruns match the first run
+        ndmi = ndmi.astype(np.float16).astype(np.float32)
         with np.errstate(invalid="ignore", divide="ignore"):
             water = np.where(
                 clear, ((green - nir) / (green + nir) > 0).astype(np.uint8), 255
@@ -234,3 +234,27 @@ def _process(item: dict, st: _State) -> dict | None:
             f, ndmi=result["ndmi"].astype(np.float16), water=result["water"]
         )
     return result
+
+
+def summer_composites(results: list[dict], years: Sequence[int]) -> dict[int, dict]:
+    out = {}
+    for y in years:
+        rs = [r for r in results if int(r["date"][:4]) == y]
+        if not rs:
+            continue
+        w = np.stack([r["water"] for r in rs]).astype(np.float32)
+        w[w == 255] = np.nan
+        with np.errstate(invalid="ignore"), _quiet():
+            out[y] = {
+                "ndmi": np.nanmedian(np.stack([r["ndmi"] for r in rs]), axis=0),
+                "water": np.nanmean(w, axis=0),
+                "scenes": len(rs),
+            }
+    return out
+
+
+@contextmanager
+def _quiet():
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        yield
