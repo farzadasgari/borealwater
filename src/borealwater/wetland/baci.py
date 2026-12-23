@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from collections.abc import Iterable, Mapping
+from itertools import combinations
+
+import numpy as np
 
 #: Effect (NDMI units) above which the signal is called clear.
 CLEAR_EFFECT = 0.03
@@ -73,3 +76,40 @@ class BaciUncertainty:
     n_permutations: int
     n_before: int
     n_after: int
+
+
+def baci_uncertainty(
+    before: Sequence[float],
+    after: Sequence[float],
+    level: float = 0.95,
+    n_boot: int = 10_000,
+    seed: int = 0,
+) -> BaciUncertainty:
+    b, a = np.asarray(before, float), np.asarray(after, float)
+    if b.size < 1 or a.size < 1:
+        raise ValueError("need at least one before and one after year")
+    effect = float(a.mean() - b.mean())
+    rng = np.random.default_rng(seed)
+    boots = rng.choice(a, (n_boot, a.size)).mean(axis=1) - rng.choice(
+        b, (n_boot, b.size)
+    ).mean(axis=1)
+    tail = (1 - level) / 2
+    low, high = np.quantile(boots, [tail, 1 - tail])
+    pooled = np.concatenate([b, a])
+    perms = [np.asarray(idx) for idx in combinations(range(pooled.size), a.size)]
+    hits = 0
+    for idx in perms:
+        mask = np.zeros(pooled.size, bool)
+        mask[idx] = True
+        if pooled[mask].mean() - pooled[~mask].mean() >= effect - 1e-12:
+            hits += 1
+    return BaciUncertainty(
+        effect,
+        float(low),
+        float(high),
+        level,
+        hits / len(perms),
+        len(perms),
+        b.size,
+        a.size,
+    )
