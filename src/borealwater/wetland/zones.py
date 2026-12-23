@@ -1,3 +1,11 @@
+"""Site, buffer and reference zones for a peatland, from a land-cover map.
+
+The restored area is taken as the open-bog patch (ESA WorldCover classes 90
+and 100) nearest the reserve centre; the buffer is a ring around it; the
+reference is every other open-bog pixel at least ``ref_gap`` metres away.
+The reference carries the year-to-year weather, which the BACI design removes.
+"""
+
 from __future__ import annotations
 
 import numpy as np
@@ -21,7 +29,13 @@ def build_zones(
     buffer: float = BUFFER,
     ref_gap: float = REF_GAP,
 ) -> dict[str, np.ndarray]:
+    """``{"site", "buffer", "reference"}`` boolean grids for a square grid centred on the reserve.
 
+    Small gaps (paths, single trees) are closed so one bog is one patch; the
+    largest patch touching the ``site_radius`` circle becomes the site, cut at
+    ``site_radius + 2 km`` and with holes filled. Raises ``ValueError`` if no
+    open bog lies within ``site_radius``.
+    """
     bog = np.isin(landcover, bog_classes)
     bog = ndimage.binary_closing(bog, structure=np.ones((5, 5)), iterations=1)
     labels, _ = ndimage.label(bog, structure=np.ones((3, 3)))
@@ -46,5 +60,6 @@ def build_zones(
 def zone_mean(
     values: np.ndarray, zone: np.ndarray, min_share: float = 0.3
 ) -> float | None:
+    """Mean of finite ``values`` in ``zone`` (4 decimals); ``None`` if under ``min_share`` of it is finite."""
     v = values[zone & np.isfinite(values)]
     return round(float(v.mean()), 4) if v.size > min_share * zone.sum() else None
