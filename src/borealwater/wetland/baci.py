@@ -1,0 +1,19 @@
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+
+#: Effect (NDMI units) above which the signal is called clear.
+CLEAR_EFFECT = 0.03
+#: Effect above which the signal is called weak; below it, no clear signal.
+WEAK_EFFECT = 0.01
+
+
+def period_mean(
+    series: Iterable[Mapping], key: str, period: tuple[int, int], year_key: str = "year"
+) -> float | None:
+    values = []
+    for rec in series:
+        year = int(str(rec[year_key])[:4])
+        if period[0] <= year <= period[1] and rec.get(key) is not None:
+            values.append(float(rec[key]))
+    return sum(values) / len(values) if values else None
