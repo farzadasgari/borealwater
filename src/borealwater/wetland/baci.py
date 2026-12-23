@@ -1,3 +1,5 @@
+"""Before-After-Control-Impact (BACI) estimate of a restoration effect."""
+
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
@@ -15,6 +17,10 @@ WEAK_EFFECT = 0.01
 def period_mean(
     series: Iterable[Mapping], key: str, period: tuple[int, int], year_key: str = "year"
 ) -> float | None:
+    """Mean of ``key`` over records whose year lies in ``period`` (inclusive); ``None`` if empty.
+
+    ``year_key`` may hold an int (2022) or a date string ("2022-07").
+    """
     values = []
     for rec in series:
         year = int(str(rec[year_key])[:4])
@@ -25,6 +31,8 @@ def period_mean(
 
 @dataclass(frozen=True)
 class BaciResult:
+    """Changes in the site and the reference, and the effect (site change minus reference change)."""
+
     site_change: float
     reference_change: float
 
@@ -39,17 +47,20 @@ def baci_effect(
     reference_before: float,
     reference_after: float,
 ) -> BaciResult:
+    """BACI effect from the four period means."""
     return BaciResult(site_after - site_before, reference_after - reference_before)
 
 
 def classify_effect(
     effect: float | None, clear: float = CLEAR_EFFECT, weak: float = WEAK_EFFECT
 ) -> str | None:
+    """``"clear"``, ``"weak"`` or ``"none"`` for an effect; ``None`` if the effect is unknown."""
     if effect is None:
         return None
     return "clear" if effect > clear else "weak" if effect > weak else "none"
 
 
+# ---------------------------------------------------------------- uncertainty
 def yearly_differences(
     series: Iterable[Mapping],
     site_key: str,
@@ -57,6 +68,7 @@ def yearly_differences(
     period: tuple[int, int],
     year_key: str = "year",
 ) -> list[float]:
+    """Site minus reference, one value per year of ``period`` that has both (the BACI building block)."""
     out = []
     for rec in series:
         year = int(str(rec[year_key])[:4])
@@ -68,6 +80,16 @@ def yearly_differences(
 
 @dataclass(frozen=True)
 class BaciUncertainty:
+    """Spread of a BACI effect estimated from the year-to-year variation.
+
+    ``effect`` = mean(after differences) - mean(before differences);
+    ``low``/``high`` = percentile bootstrap interval over years (``level``);
+    ``p_value`` = exact one-sided permutation test: the share of all ways to
+    label the years "before"/"after" (same group sizes) whose effect is at
+    least the observed one. With few years the smallest possible p-value is
+    ``1 / n_permutations``, which is reported so readers can judge it.
+    """
+
     effect: float
     low: float
     high: float
@@ -85,6 +107,7 @@ def baci_uncertainty(
     n_boot: int = 10_000,
     seed: int = 0,
 ) -> BaciUncertainty:
+    """Bootstrap interval and permutation p-value of a BACI effect from yearly site-minus-reference values."""
     b, a = np.asarray(before, float), np.asarray(after, float)
     if b.size < 1 or a.size < 1:
         raise ValueError("need at least one before and one after year")
