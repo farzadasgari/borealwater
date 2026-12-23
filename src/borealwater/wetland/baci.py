@@ -37,3 +37,11 @@ def baci_effect(
     reference_after: float,
 ) -> BaciResult:
     return BaciResult(site_after - site_before, reference_after - reference_before)
+
+
+def classify_effect(
+    effect: float | None, clear: float = CLEAR_EFFECT, weak: float = WEAK_EFFECT
+) -> str | None:
+    if effect is None:
+        return None
+    return "clear" if effect > clear else "weak" if effect > weak else "none"
