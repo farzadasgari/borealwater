@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from collections.abc import Iterable, Mapping
 
 #: Effect (NDMI units) above which the signal is called clear.
@@ -17,3 +18,13 @@ def period_mean(
         if period[0] <= year <= period[1] and rec.get(key) is not None:
             values.append(float(rec[key]))
     return sum(values) / len(values) if values else None
+
+
+@dataclass(frozen=True)
+class BaciResult:
+    site_change: float
+    reference_change: float
+
+    @property
+    def effect(self) -> float:
+        return self.site_change - self.reference_change
