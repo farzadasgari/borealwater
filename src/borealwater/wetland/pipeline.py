@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import concurrent.futures as cf
 import hashlib
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -9,6 +11,7 @@ import numpy as np
 from shapely.geometry import box
 
 from .. import __version__
+from ..core import sentinel2 as s2
 from ..core.cache import cache_dir
 from ..core.geometry import feature_collection
 from ..core.grid import Grid
@@ -162,3 +165,25 @@ def _prepare(
     )
     ids, cells = _cells(zones, grid, cfg.cell)
     return _State(site, grid, zones, ids, cells, cfg)
+
+
+def _scenes(st: _State, years: Sequence[int], workers: int) -> list[dict]:
+    tile = s2.mgrs_tile(*st.site.center)
+    listed = [it for y in years for it in s2.list_items(tile, y, st.cfg.months)]
+    with cf.ThreadPoolExecutor(workers) as ex:
+        items = [
+            x
+            for x in ex.map(
+                lambda it: s2.get_item(it, ASSETS, st.grid.epsg, st.cfg.max_cloud),
+                listed,
+            )
+            if x
+        ]
+    log.info(
+        "%s: tile %s, %d items listed, %d usable",
+        st.site.id,
+        tile,
+        len(listed),
+        len(items),
+    )
+    return items
