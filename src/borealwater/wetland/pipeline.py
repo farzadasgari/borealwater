@@ -9,11 +9,13 @@ import numpy as np
 from shapely.geometry import box
 
 from .. import __version__
+from ..core.cache import cache_dir
 from ..core.geometry import feature_collection
 from ..core.grid import Grid
 from ..core.output import write_json
+from ..core.sources import worldcover
 from .baci import CLEAR_EFFECT, WEAK_EFFECT
-from .zones import BUFFER, REF_GAP, SITE_RADIUS
+from .zones import BUFFER, REF_GAP, SITE_RADIUS, build_zones
 
 log = logging.getLogger(__name__)
 
@@ -137,3 +139,26 @@ def _cells(zones: dict, grid: Grid, cell: float) -> tuple[np.ndarray, list]:
                     )
                 )
     return ids, cells
+
+
+def _prepare(
+    site: WetlandSite, epsg: int, cfg: WetlandSettings | None = None
+) -> _State:
+    cfg = cfg or WetlandSettings()
+    grid = Grid.from_center(site.center, cfg.half_size, cfg.res, epsg)
+    f = cache_dir("wetland", "worldcover") / f"{site.id}-{grid.key}.npy"
+    if f.exists():
+        wc = np.load(f)
+    else:
+        wc = worldcover(grid)
+        np.save(f, wc)
+    zones = build_zones(
+        wc, cfg.res, site_radius=cfg.site_radius, buffer=cfg.buffer, ref_gap=cfg.ref_gap
+    )
+    log.info(
+        "%s: site %.0f ha, buffer %.0f ha, reference %.0f ha of open bog",
+        site.id,
+        *(z.sum() * grid.pixel_area_ha() for z in zones.values()),
+    )
+    ids, cells = _cells(zones, grid, cfg.cell)
+    return _State(site, grid, zones, ids, cells, cfg)
