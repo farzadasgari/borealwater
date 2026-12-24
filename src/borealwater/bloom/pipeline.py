@@ -24,3 +24,16 @@ class BloomSettings:
     season_start: tuple[int, int] = (6, 2)  #: (month, day) inside the first week
     n_weeks: int = 14  #: weeks in the season
     ndci_min_sum: float = 0.005  #: B5 + B4 must exceed this for NDCI
+
+
+@dataclass(frozen=True)
+class BloomArea:
+    id: str
+    name: str
+    water: object
+    cell_km: float = 1.0
+    inner_buffer: float = 200.0
+    land: object | None = None
+    center: tuple[float, float] | None = None
+    zoom: float = 10
+    site: dict | None = None
