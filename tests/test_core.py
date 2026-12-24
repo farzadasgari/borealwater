@@ -1,7 +1,9 @@
 import numpy as np
+import pytest
 from shapely.geometry import Point
 
 from borealwater import __version__
+from borealwater.cli import main
 from borealwater.core.geometry import feature_collection, round_coords
 from borealwater.core.grid import Grid, reproject_geometry
 from borealwater.core.masks import clear_mask, cloud_mask, water_mask
@@ -36,3 +38,10 @@ def test_geojson_helpers_and_output(tmp_path):
     fc = feature_collection([], {"demo": False})
     path = write_json(tmp_path / "a" / "b.json", fc)
     assert path.read_text(encoding="utf-8").startswith('{"type":"FeatureCollection"')
+
+
+def test_cli(capsys):
+    assert main(["info"]) == 0
+    assert __version__ in capsys.readouterr().out
+    with pytest.raises(SystemExit):
+        main(["flood", "--sites", "nowhere"])
