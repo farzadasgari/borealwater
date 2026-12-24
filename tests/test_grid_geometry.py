@@ -1,8 +1,11 @@
 import numpy as np
 import pytest
 from shapely.geometry import Point, box
+
 from borealwater.core.geometry import as_multipolygon, feature, mask_to_geometry
 from borealwater.core.grid import Grid
+from borealwater.core.sentinel2 import mgrs_tile, utm_zone
+from borealwater.core.sources import _tiles
 
 
 def test_from_bounds_snaps_outwards():
@@ -46,3 +49,13 @@ def test_mask_to_geometry_drops_small_patches():
     assert mp.geom_type == "MultiPolygon" and len(mp.geoms) == 1
     f = feature(box(0.1234567, 0, 1, 1), {"a": 1})
     assert f["geometry"]["coordinates"][0][0][0] in (0.12346, 1.0)
+
+
+def test_tile_naming():
+    g = Grid.from_lonlat_bbox((26.66, 58.33, 27.24, 58.45), 40)
+    assert _tiles(g, 1) == [(58, 26), (58, 27)]
+    assert _tiles(g, 10, anchor_top=True) == [(60, 20)]
+    assert mgrs_tile(26.95, 58.39).startswith("35V")
+    assert utm_zone(32635) == 35
+    with pytest.raises(ValueError):
+        utm_zone(3301)
