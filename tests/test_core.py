@@ -2,8 +2,10 @@ import numpy as np
 from shapely.geometry import Point
 
 from borealwater import __version__
+from borealwater.core.geometry import feature_collection, round_coords
 from borealwater.core.grid import Grid, reproject_geometry
 from borealwater.core.masks import clear_mask, cloud_mask, water_mask
+from borealwater.core.output import write_json
 
 
 def test_grid_snaps_to_pixels():
@@ -26,3 +28,11 @@ def test_scl_masks():
     assert clear_mask(scl).tolist() == [False, False, True, True, False]
     assert cloud_mask(scl).tolist() == [False, True, False, False, True]
     assert water_mask(scl).tolist() == [False, False, False, True, False]
+
+
+def test_geojson_helpers_and_output(tmp_path):
+    g = round_coords({"type": "Point", "coordinates": [26.1234567, 58.7654321]})
+    assert g["coordinates"] == [26.12346, 58.76543]
+    fc = feature_collection([], {"demo": False})
+    path = write_json(tmp_path / "a" / "b.json", fc)
+    assert path.read_text(encoding="utf-8").startswith('{"type":"FeatureCollection"')
