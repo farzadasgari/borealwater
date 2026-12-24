@@ -1,6 +1,6 @@
 import numpy as np
 
-from borealwater.bloom import chlorophyll_a
+from borealwater.bloom import chlorophyll_a, ndci, risk_class
 from borealwater.indices import normalized_difference
 from borealwater.wetland import ndmi
 
@@ -25,3 +25,15 @@ def test_chlorophyll_from_ndci_matches_mishra():
     assert np.isclose(
         chlorophyll_a(np.array([1.0]))[0], chlorophyll_a(np.array([0.6]))[0]
     )
+
+
+def test_ndci_and_risk_classes():
+    assert np.isclose(ndci(np.array([0.06]), np.array([0.04]))[0], 0.2)
+    assert [risk_class(v) for v in (5, 20, 49.9, 50, None, float("nan"))] == [
+        "low",
+        "moderate",
+        "moderate",
+        "elevated",
+        None,
+        None,
+    ]
