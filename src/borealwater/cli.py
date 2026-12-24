@@ -1,3 +1,10 @@
+"""Command line interface: ``borealwater <command> [options]``.
+
+Each module command runs the end-to-end pipeline on a preset region and
+writes its JSON/GeoJSON files to ``--out``. For your own sites use the Python
+API (``bow.flood.run``, ``bow.wetland.run``, ``bow.bloom.run``).
+"""
+
 from __future__ import annotations
 
 import argparse
@@ -154,5 +161,5 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
-if __name__ == "__main__":
+if __name__ == "__main__":  # pragma: no cover
     raise SystemExit(main())
