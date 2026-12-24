@@ -7,10 +7,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
+from rasterio.features import rasterize
+from shapely.geometry import box, mapping
 
 from .. import __version__
 from ..core.geometry import feature_collection
-from ..core.grid import Grid
+from ..core.grid import Grid, reproject_geometry
 from ..core.output import write_json
 
 log = logging.getLogger(__name__)
@@ -107,3 +109,34 @@ def season_weeks(
     first = dt.date(year, *start)
     first -= dt.timedelta(days=first.weekday())
     return [first + dt.timedelta(weeks=k) for k in range(n)]
+
+
+def _prepare(area: BloomArea, epsg: int, cfg: BloomSettings | None = None) -> _State:
+    cfg = cfg or BloomSettings()
+    water = reproject_geometry(area.water, 4326, epsg)
+    if area.land is not None:
+        geom = water.difference(
+            reproject_geometry(area.land, 4326, epsg).buffer(area.inner_buffer)
+        )
+    else:
+        geom = water.buffer(-area.inner_buffer)
+    grid = Grid.from_bounds(geom.bounds, cfg.res, epsg)
+    step = area.cell_km * 1000
+    minx, miny, maxx, maxy = geom.bounds
+    cells = []
+    for x in np.arange(np.floor(minx / step) * step, maxx, step):
+        for y in np.arange(np.floor(miny / step) * step, maxy, step):
+            c = box(x, y, x + step, y + step)
+            inter = c.intersection(geom)
+            if inter.area >= 0.5 * c.area:
+                cells.append((inter, grid.to_lonlat(c)))
+    aoi = grid.rasterize([geom])
+    index = rasterize(
+        [(mapping(c[0]), i) for i, c in enumerate(cells)],
+        out_shape=grid.shape,
+        transform=grid.transform,
+        fill=-1,
+        dtype="int32",
+    )
+    log.info("%s: %d cells of %.1f km", area.id, len(cells), area.cell_km)
+    return _State(area, geom, grid, aoi, index, cells, cfg)
