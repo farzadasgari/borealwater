@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import datetime as dt
 import hashlib
 import logging
 from dataclasses import dataclass, field
@@ -98,3 +99,11 @@ class BloomResult:
                 out / "bathing_sites.json", feature_collection(self.sites, meta)
             ),
         ]
+
+
+def season_weeks(
+    year: int, start: tuple[int, int] = (6, 2), n: int = 14
+) -> list[dt.date]:
+    first = dt.date(year, *start)
+    first -= dt.timedelta(days=first.weekday())
+    return [first + dt.timedelta(weeks=k) for k in range(n)]
