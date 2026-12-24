@@ -24,7 +24,13 @@ from .baci import (
     yearly_differences,
 )
 from .indices import ndmi
-from .pipeline import WetlandResult, WetlandSettings, WetlandSite, run, summer_composites
+from .pipeline import (
+    WetlandResult,
+    WetlandSettings,
+    WetlandSite,
+    run,
+    summer_composites,
+)
 from .sites import ESTONIA_SITES
 from .zones import build_zones, zone_mean
 
