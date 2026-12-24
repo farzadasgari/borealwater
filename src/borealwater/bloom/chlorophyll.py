@@ -19,3 +19,12 @@ def chlorophyll_a(
 ) -> np.ndarray:
     x = np.clip(np.asarray(ndci_values, dtype=np.float64), *clip)
     return 14.039 + 86.115 * x + 194.325 * x**2
+
+
+def risk_class(
+    chl: float | None, thresholds: tuple[float, float] = THRESHOLDS
+) -> str | None:
+    if chl is None or not np.isfinite(chl):
+        return None
+    low, high = thresholds
+    return "low" if chl < low else "moderate" if chl < high else "elevated"
