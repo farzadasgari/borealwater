@@ -3,6 +3,8 @@ from __future__ import annotations
 import datetime as dt
 import logging
 from dataclasses import asdict, dataclass
+from collections.abc import Iterable
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 from rasterio.enums import Resampling
@@ -10,7 +12,7 @@ from rasterio.enums import Resampling
 from ..core import sentinel2 as s2
 from ..core.grid import Grid
 from ..core.masks import SCL_WATER
-from .chlorophyll import ndci
+from .chlorophyll import chlorophyll_a, ndci
 
 log = logging.getLogger(__name__)
 
@@ -67,3 +69,66 @@ def _window(item: dict, s: Sample, epsg: int, size: int, res: float, min_water: 
     if x.size < min_water:
         return None
     return int(x.size), float(np.median(x))
+
+
+def match_samples(
+    samples: Iterable[Sample],
+    epsg: int,
+    *,
+    max_days: int = 2,
+    size: int = 3,
+    res: float = 20,
+    min_water: int | None = None,
+    max_cloud: float = 90,
+    workers: int = 8,
+) -> list[Matchup]:
+    samples = list(samples)
+    min_water = min_water if min_water is not None else size * size // 2 + 1
+    zone = s2.utm_zone(epsg)
+
+    need: dict[tuple[str, int, int], None] = {}
+    tile_of = {}
+    for s in samples:
+        tile = s2.mgrs_tile(s.lon, s.lat)
+        if not tile.startswith(f"{zone:02d}"):
+            raise ValueError(f"sample {s.id} is outside UTM zone {zone}")
+        tile_of[s.id] = tile
+        for d in (
+            s.date - dt.timedelta(days=max_days),
+            s.date + dt.timedelta(days=max_days),
+        ):
+            need[(tile, d.year, d.month)] = None
+    listed = {}
+    for tile, year, month in need:
+        listed.setdefault(tile, []).extend(s2.list_items(tile, year, [month]))
+
+    def candidates(s: Sample) -> list[dict]:
+        out = []
+        for it in listed[tile_of[s.id]]:
+            ymd = it["name"].split("_")[2]  # e.g. S2B_35VME_20250714_0_L2A
+            d = dt.date(int(ymd[:4]), int(ymd[4:6]), int(ymd[6:8]))
+            if abs((d - s.date).days) <= max_days:
+                out.append((abs((d - s.date).days), d, it))
+        return [it for _, _, it in sorted(out, key=lambda t: (t[0], t[1]))]
+
+    items_cache: dict[str, dict | None] = {}
+
+    def one(s: Sample) -> Matchup:
+        for it in candidates(s):
+            if it["url"] not in items_cache:
+                items_cache[it["url"]] = s2.get_item(it, ASSETS, epsg, max_cloud)
+            item = items_cache[it["url"]]
+            if item is None:
+                continue
+            got = _window(item, s, epsg, size, res, min_water)
+            if got is None:
+                continue
+            n, x = got
+            d = dt.date.fromisoformat(item["date"])
+            return Matchup(
+                s, item["id"], d, (d - s.date).days, n, x, float(chlorophyll_a(x))
+            )
+        return Matchup(s)
+
+    with ThreadPoolExecutor(workers) as ex:
+        return list(ex.map(one, samples))
