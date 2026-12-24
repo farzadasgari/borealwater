@@ -1,6 +1,6 @@
+import numpy as np
 import pytest
-from shapely.geometry import Point
-
+from shapely.geometry import Point, box
 from borealwater.core.grid import Grid
 
 
@@ -22,3 +22,12 @@ def test_grid_key_is_stable_and_specific():
     a = Grid.from_lonlat_bbox((26.66, 58.33, 27.24, 58.45), 40)
     assert a.key == Grid.from_lonlat_bbox((26.66, 58.33, 27.24, 58.45), 40).key
     assert a.key != Grid.from_lonlat_bbox((26.66, 58.33, 27.24, 58.45), 20).key
+
+
+def test_lonlat_centres_and_rasterize():
+    g = Grid.from_bounds((500000, 6500000, 500400, 6500400), 40)
+    lon, lat = g.lonlat_centers()
+    assert lon.shape == g.shape and np.all(np.diff(lat[:, 0]) < 0)
+    m = g.rasterize([box(500000, 6500000, 500200, 6500400)])
+    assert m.sum() == 50 and m[:, :5].all()
+    assert not g.rasterize([]).any()
