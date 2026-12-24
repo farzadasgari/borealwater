@@ -12,6 +12,7 @@ from shapely.geometry import box, mapping
 
 from .. import __version__
 from ..core.geometry import feature_collection
+from ..core.cache import cache_dir
 from ..core.grid import Grid, reproject_geometry
 from ..core.output import write_json
 
@@ -160,3 +161,20 @@ def cell_medians(
         if u >= 0 and totals[u] and (e - s) / totals[u] >= min_valid:
             out[u] = float(np.median(vals[s:e]))
     return out
+
+
+def _scene(item: dict, st: _State):
+    f = cache_dir("bloom", "scenes", st.cache_key) / f"{item['id']}.npz"
+    if f.exists():
+        z = np.load(f)
+        return (
+            None
+            if z["cells"].size == 0
+            else (z["cells"], float(z["cloud"]), float(z["valid"]))
+        )
+    res = _compute_scene(item, st)
+    if res is None:
+        np.savez(f, cells=np.zeros(0), cloud=0.0, valid=0.0)
+    else:
+        np.savez(f, cells=res[0], cloud=res[1], valid=res[2])
+    return res
