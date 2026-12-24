@@ -71,3 +71,16 @@ def build_parser() -> argparse.ArgumentParser:
     _common(p, "out/bloom")
     p.add_argument("--year", type=int, default=2025, help="summer to process")
     return parser
+
+
+def _pick(items, ids: str | None):
+    if not ids:
+        return list(items)
+    wanted = [i.strip() for i in ids.split(",") if i.strip()]
+    known = {x.id for x in items}
+    unknown = [i for i in wanted if i not in known]
+    if unknown:
+        raise SystemExit(
+            f"unknown site id(s): {', '.join(unknown)}; choose from {', '.join(sorted(known))}"
+        )
+    return [x for x in items if x.id in wanted]
