@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 from shapely.geometry import Point, box
 
+import borealwater as bow
 from borealwater.core.geometry import as_multipolygon, feature, mask_to_geometry
 from borealwater.core.grid import Grid
 from borealwater.core.sentinel2 import mgrs_tile, utm_zone
@@ -59,3 +60,18 @@ def test_tile_naming():
     assert utm_zone(32635) == 35
     with pytest.raises(ValueError):
         utm_zone(3301)
+
+
+def test_bundled_layers_and_lazy_modules():
+    assert bow.data.land().contains(Point(24.75, 59.43))
+    assert bow.data.lake("Võrtsjärv").contains(Point(26.0, 58.28))
+    assert len(bow.data.rivers()) >= 3
+    with pytest.raises(KeyError):
+        bow.data.lake("Loch Ness")
+    assert (
+        callable(bow.flood.run)
+        and callable(bow.wetland.run)
+        and callable(bow.bloom.run)
+    )
+    with pytest.raises(AttributeError):
+        bow.nothing
