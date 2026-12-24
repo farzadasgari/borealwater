@@ -140,3 +140,23 @@ def _prepare(area: BloomArea, epsg: int, cfg: BloomSettings | None = None) -> _S
     )
     log.info("%s: %d cells of %.1f km", area.id, len(cells), area.cell_km)
     return _State(area, geom, grid, aoi, index, cells, cfg)
+
+
+def cell_medians(
+    values: np.ndarray,
+    ok: np.ndarray,
+    cell_index: np.ndarray,
+    totals: np.ndarray,
+    min_valid: float = MIN_CELL_VALID,
+) -> np.ndarray:
+    out = np.full(len(totals), np.nan)
+    ids, vals = cell_index[ok], values[ok]
+    if not ids.size:
+        return out
+    order = np.argsort(ids, kind="stable")
+    ids, vals = ids[order], vals[order]
+    uniq, starts = np.unique(ids, return_index=True)
+    for u, s, e in zip(uniq, starts, [*starts[1:], ids.size], strict=True):
+        if u >= 0 and totals[u] and (e - s) / totals[u] >= min_valid:
+            out[u] = float(np.median(vals[s:e]))
+    return out
