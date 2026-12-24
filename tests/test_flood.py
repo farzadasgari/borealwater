@@ -1,9 +1,12 @@
+import datetime as dt
+
 import numpy as np
 
 from borealwater.flood import (
     detect_water,
     median3,
     to_db,
+    week_starts,
 )
 
 
@@ -20,3 +23,8 @@ def test_median3_removes_single_speckle():
     a = np.zeros((5, 5))
     a[2, 2] = 100
     assert median3(a)[2, 2] == 0
+
+
+def test_week_starts_are_mondays():
+    weeks = week_starts(dt.date(2025, 2, 12), dt.date(2025, 2, 24))
+    assert weeks == [dt.date(2025, 2, 10), dt.date(2025, 2, 17), dt.date(2025, 2, 24)]
