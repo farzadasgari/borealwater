@@ -9,6 +9,7 @@ from borealwater.flood import (
     median3,
     open_share,
     pick_scene,
+    relative_orbit,
     to_db,
     week_starts,
 )
@@ -58,3 +59,9 @@ def test_open_share_and_pick_scene():
     ]
     assert pick_scene(scenes)["open_ref"] == 80
     assert pick_scene([{"coverage": 0.9, "open_ref": 40}]) is None
+
+
+def test_relative_orbit():
+    name = "S1A_IW_GRDH_1SDV_20250210T044512_20250210T044537_057863_0720C5_ABCD"
+    assert relative_orbit(name) == (57863 - 73) % 175 + 1
+    assert relative_orbit("not a product") is None
