@@ -8,7 +8,9 @@ from pathlib import Path
 import numpy as np
 
 from .. import __version__
+from ..core.geometry import feature_collection
 from ..core.grid import Grid
+from ..core.output import write_json
 
 log = logging.getLogger(__name__)
 
@@ -61,3 +63,38 @@ class _State:
     def cache_key(self) -> str:
         text = f"{self.geom.wkb_hex}|{self.area.cell_km}|{self.cfg.min_cell_valid}|{self.cfg.ndci_min_sum}|{self.grid.key}"
         return f"{self.area.id}-{hashlib.sha1(text.encode()).hexdigest()[:10]}"
+
+
+@dataclass
+class BloomResult:
+    metadata: dict
+    weeks: list[str]
+    areas: list[dict]
+    timeseries: dict[str, list[dict]]
+    cells: list[dict]
+    sites: list[dict]
+
+    def to_files(self, out_dir: str | Path) -> list[Path]:
+        out, meta = Path(out_dir), self.metadata
+        return [
+            write_json(
+                out / "index.json",
+                {
+                    "metadata": meta,
+                    "weeks": self.weeks,
+                    "areas": self.areas,
+                    "timeseries": self.timeseries,
+                },
+            ),
+            write_json(
+                out / "chlorophyll.json",
+                {
+                    "type": "FeatureCollection",
+                    "metadata": {**meta, "dates": self.weeks},
+                    "features": self.cells,
+                },
+            ),
+            write_json(
+                out / "bathing_sites.json", feature_collection(self.sites, meta)
+            ),
+        ]
