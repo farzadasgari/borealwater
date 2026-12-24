@@ -1,3 +1,11 @@
+"""End-to-end weekly chlorophyll-a for lakes and coastal waters: :func:`run`.
+
+Per area: a 60 m grid, map cells of ``cell_km``, every summer Sentinel-2 L2A
+scene of the covering MGRS tiles, then per scene the median chlorophyll-a of
+the clear water pixels in each cell (SCL class 6, NDCI after Mishra and
+Mishra 2012). A week's value per cell is the median over that week's scenes.
+"""
+
 from __future__ import annotations
 
 import concurrent.futures as cf
@@ -35,6 +43,12 @@ MONTHS = (6, 7, 8, 9)
 
 @dataclass(frozen=True)
 class BloomSettings:
+    """Every method choice of the bloom pipeline. The defaults are the ones used in the paper.
+
+    Change one with ``run(..., min_cell_valid=0.5)`` or pass ``settings=BloomSettings(...)``.
+    The settings used are written into the output metadata.
+    """
+
     res: float = RES  #: pixel size, metres
     max_tile_cloud: float = MAX_TILE_CLOUD  #: skip scenes with more tile cloud (%)
     min_cell_valid: float = MIN_CELL_VALID  #: share of a cell that must be clear water
@@ -49,6 +63,14 @@ class BloomSettings:
 
 @dataclass(frozen=True)
 class BloomArea:
+    """A lake or coastal water body.
+
+    ``water`` is its outline (lon/lat). Pixels within ``inner_buffer`` metres of
+    the shore are dropped (mixed pixels, reeds): measured inwards from the
+    outline, or, if ``land`` is given (for a sea box), outwards from the land.
+    ``site`` is an optional point of interest (``id``, ``name``, ``lonlat``).
+    """
+
     id: str
     name: str
     water: object
@@ -72,12 +94,15 @@ class _State:
 
     @property
     def cache_key(self) -> str:
+        """Names the per-scene cache: area geometry, cells and the settings that change cell values."""
         text = f"{self.geom.wkb_hex}|{self.area.cell_km}|{self.cfg.min_cell_valid}|{self.cfg.ndci_min_sum}|{self.grid.key}"
         return f"{self.area.id}-{hashlib.sha1(text.encode()).hexdigest()[:10]}"
 
 
 @dataclass
 class BloomResult:
+    """Output of :func:`run`. ``timeseries[area_id]`` has one row per week."""
+
     metadata: dict
     weeks: list[str]
     areas: list[dict]
@@ -86,6 +111,7 @@ class BloomResult:
     sites: list[dict]
 
     def to_files(self, out_dir: str | Path) -> list[Path]:
+        """Write ``index.json``, ``chlorophyll.json`` and ``bathing_sites.json``."""
         out, meta = Path(out_dir), self.metadata
         return [
             write_json(
@@ -114,6 +140,7 @@ class BloomResult:
 def season_weeks(
     year: int, start: tuple[int, int] = (6, 2), n: int = 14
 ) -> list[dt.date]:
+    """``n`` Mondays from the week containing ``start`` (month, day)."""
     first = dt.date(year, *start)
     first -= dt.timedelta(days=first.weekday())
     return [first + dt.timedelta(weeks=k) for k in range(n)]
@@ -157,6 +184,7 @@ def cell_medians(
     totals: np.ndarray,
     min_valid: float = MIN_CELL_VALID,
 ) -> np.ndarray:
+    """Median of ``values[ok]`` per cell, where at least ``min_valid`` of the cell's ``totals`` is ok."""
     out = np.full(len(totals), np.nan)
     ids, vals = cell_index[ok], values[ok]
     if not ids.size:
@@ -171,6 +199,7 @@ def cell_medians(
 
 
 def _scene(item: dict, st: _State):
+    """(per-cell chl-a medians, cloud % over the area, valid %), or ``None`` if the tile misses the area."""
     f = cache_dir("bloom", "scenes", st.cache_key) / f"{item['id']}.npz"
     if f.exists():
         z = np.load(f)
@@ -300,6 +329,10 @@ def run(
     workers: int = 8,
     **overrides,
 ) -> BloomResult:
+    """Weekly chlorophyll-a for every area over one summer (default: 14 weeks from early June).
+
+    Any :class:`BloomSettings` field can be given as a keyword, e.g. ``n_weeks=16``.
+    """
     cfg = replace(settings or BloomSettings(), **overrides)
     weeks = season_weeks(year, cfg.season_start, cfg.n_weeks)
 
@@ -348,7 +381,7 @@ def run(
         def work(item, st=st):
             try:
                 return item, _scene(item, st)
-            except Exception as e:
+            except Exception as e:  # one broken scene must not stop a run
                 log.warning("%s %s failed: %s", st.area.id, item["id"], e)
                 return item, None
 
