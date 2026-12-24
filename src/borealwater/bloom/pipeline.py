@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import concurrent.futures as cf
 import datetime as dt
 import hashlib
 import logging
-from dataclasses import dataclass, field
+from collections.abc import Sequence
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
@@ -15,10 +17,10 @@ from .. import __version__
 from ..core import sentinel2 as s2
 from ..core.cache import cache_dir
 from ..core.geometry import feature_collection
-from ..core.grid import Grid, reproject_geometry
+from ..core.grid import DEFAULT_EPSG, Grid, reproject_geometry
 from ..core.masks import SCL_CLOUDY, SCL_WATER
 from ..core.output import write_json
-from .chlorophyll import chlorophyll_a, ndci
+from .chlorophyll import THRESHOLDS, chlorophyll_a, ndci
 
 log = logging.getLogger(__name__)
 
@@ -218,3 +220,73 @@ def _compute_scene(item: dict, st: _State):
 
 def _r1(v):
     return None if v is None or not np.isfinite(v) else round(float(v), 1)
+
+
+def run(
+    areas: Sequence[BloomArea],
+    year: int,
+    settings: BloomSettings | None = None,
+    *,
+    epsg: int = DEFAULT_EPSG,
+    workers: int = 8,
+    **overrides,
+) -> BloomResult:
+    cfg = replace(settings or BloomSettings(), **overrides)
+    weeks = season_weeks(year, cfg.season_start, cfg.n_weeks)
+
+    def week_of(d: dt.date) -> int:
+        return (d - weeks[0]).days // 7
+
+    meta = {
+        "demo": False,
+        "source": "Copernicus Sentinel-2 L2A (ESA), via AWS Open Data (sentinel-cogs)",
+        "processing_level": "Experimental indicator",
+        "quality": "Uncalibrated",
+        "generated_by": f"borealwater {__version__} (borealwater.bloom)",
+        "generated_at": dt.datetime.now(dt.timezone.utc)
+        .replace(microsecond=0)
+        .isoformat(),
+        "method": "NDCI (B05, B04) to chlorophyll-a after Mishra & Mishra (2012); SCL water pixels only; weekly median per cell",
+        "disclaimer": "Real Sentinel-2 observations. Chlorophyll-a is an uncalibrated estimate for relative change, "
+        "not a measurement. Not bathing advice.",
+        "units": "mg/m3 (chlorophyll-a, estimated)",
+        "thresholds_mg_m3": {
+            "low": f"<{THRESHOLDS[0]:g}",
+            "moderate": f"{THRESHOLDS[0]:g}-{THRESHOLDS[1]:g}",
+            "elevated": f">={THRESHOLDS[1]:g}",
+        },
+        "attribution": f"Contains modified Copernicus Sentinel data {year}",
+        "settings": asdict(cfg),
+    }
+    result = BloomResult(meta, [w.isoformat() for w in weeks], [], {}, [], [])
+    for area in areas:
+        st = _prepare(area, epsg, cfg)
+        tiles = s2.mgrs_tiles(st.geom, st.grid)
+        listed = [it for t in tiles for it in s2.list_items(t, year, cfg.months)]
+        with cf.ThreadPoolExecutor(workers) as ex:
+            items = [
+                i
+                for i in ex.map(
+                    lambda it: s2.get_item(it, ASSETS, epsg, cfg.max_tile_cloud), listed
+                )
+                if i
+            ]
+        items = [i for i in items if 0 <= week_of(i["datetime"].date()) < len(weeks)]
+        log.info(
+            "%s: tiles %s, %d candidate scenes", area.id, ", ".join(tiles), len(items)
+        )
+
+        def work(item, st=st):
+            try:
+                return item, _scene(item, st)
+            except Exception as e:
+                log.warning("%s %s failed: %s", st.area.id, item["id"], e)
+                return item, None
+
+        per_week: list[list] = [[] for _ in weeks]
+        with cf.ThreadPoolExecutor(workers) as ex:
+            for item, res in ex.map(work, items):
+                if res is not None:
+                    per_week[week_of(item["datetime"].date())].append(res)
+        _summarise_area(result, st, weeks, per_week)
+    return result
