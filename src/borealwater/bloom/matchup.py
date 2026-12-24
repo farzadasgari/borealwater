@@ -2,17 +2,19 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
-from dataclasses import asdict, dataclass
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import asdict, dataclass
 
 import numpy as np
 from rasterio.enums import Resampling
+from scipy import stats
 
 from ..core import sentinel2 as s2
 from ..core.grid import Grid
 from ..core.masks import SCL_WATER
 from .chlorophyll import chlorophyll_a, ndci
+
 
 log = logging.getLogger(__name__)
 
@@ -132,3 +134,25 @@ def match_samples(
 
     with ThreadPoolExecutor(workers) as ex:
         return list(ex.map(one, samples))
+
+
+def matchup_stats(insitu: Sequence[float], satellite: Sequence[float]) -> dict:
+    a = np.asarray(insitu, dtype=float)
+    b = np.asarray(satellite, dtype=float)
+    ok = np.isfinite(a) & np.isfinite(b)
+    a, b = a[ok], b[ok]
+    n = int(a.size)
+    if n < 3:
+        return {"n": n}
+    diff = b - a
+    pos = (a > 0) & (b > 0)
+    return {
+        "n": n,
+        "bias": float(diff.mean()),
+        "mae": float(np.abs(diff).mean()),
+        "rmse": float(np.sqrt((diff**2).mean())),
+        "log_rmse": float(np.sqrt(((np.log10(b[pos]) - np.log10(a[pos])) ** 2).mean())),
+        "pearson_r": float(stats.pearsonr(a, b).statistic),
+        "spearman_rho": float(stats.spearmanr(a, b).statistic),
+        "slope": float(np.polyfit(a, b, 1)[0]),
+    }
