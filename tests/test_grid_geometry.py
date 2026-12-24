@@ -1,6 +1,7 @@
 import numpy as np
 import pytest
 from shapely.geometry import Point, box
+from borealwater.core.geometry import as_multipolygon, feature, mask_to_geometry
 from borealwater.core.grid import Grid
 
 
@@ -31,3 +32,17 @@ def test_lonlat_centres_and_rasterize():
     m = g.rasterize([box(500000, 6500000, 500200, 6500400)])
     assert m.sum() == 50 and m[:, :5].all()
     assert not g.rasterize([]).any()
+
+
+def test_mask_to_geometry_drops_small_patches():
+    g = Grid.from_bounds((0, 0, 400, 400), 40)
+    m = np.zeros(g.shape, bool)
+    m[:5, :5] = True
+    m[9, 9] = True
+    geom = mask_to_geometry(m, g.transform, min_ha=1.0)
+    assert geom.area == pytest.approx(40_000)
+    assert mask_to_geometry(np.zeros(g.shape, bool), g.transform) is None
+    mp = as_multipolygon([geom, None])
+    assert mp.geom_type == "MultiPolygon" and len(mp.geoms) == 1
+    f = feature(box(0.1234567, 0, 1, 1), {"a": 1})
+    assert f["geometry"]["coordinates"][0][0][0] in (0.12346, 1.0)
