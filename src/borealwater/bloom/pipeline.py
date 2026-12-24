@@ -1,6 +1,14 @@
 from __future__ import annotations
+
+import hashlib
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+
+from .. import __version__
+from ..core.grid import Grid
 
 log = logging.getLogger(__name__)
 
@@ -37,3 +45,19 @@ class BloomArea:
     center: tuple[float, float] | None = None
     zoom: float = 10
     site: dict | None = None
+
+
+@dataclass
+class _State:
+    area: BloomArea
+    geom: object
+    grid: Grid
+    aoi: np.ndarray
+    cell_index: np.ndarray
+    cells: list = field(default_factory=list)  # [(polygon_projected, polygon_lonlat)]
+    cfg: BloomSettings = field(default_factory=BloomSettings)
+
+    @property
+    def cache_key(self) -> str:
+        text = f"{self.geom.wkb_hex}|{self.area.cell_km}|{self.cfg.min_cell_valid}|{self.cfg.ndci_min_sum}|{self.grid.key}"
+        return f"{self.area.id}-{hashlib.sha1(text.encode()).hexdigest()[:10]}"
