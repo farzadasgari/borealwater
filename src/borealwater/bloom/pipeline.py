@@ -4,6 +4,7 @@ import concurrent.futures as cf
 import datetime as dt
 import hashlib
 import logging
+import warnings
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
@@ -11,16 +12,16 @@ from pathlib import Path
 import numpy as np
 from rasterio.enums import Resampling
 from rasterio.features import rasterize
-from shapely.geometry import box, mapping
+from shapely.geometry import Point, box, mapping
 
 from .. import __version__
 from ..core import sentinel2 as s2
 from ..core.cache import cache_dir
-from ..core.geometry import feature_collection
+from ..core.geometry import feature, feature_collection
 from ..core.grid import DEFAULT_EPSG, Grid, reproject_geometry
 from ..core.masks import SCL_CLOUDY, SCL_WATER
 from ..core.output import write_json
-from .chlorophyll import THRESHOLDS, chlorophyll_a, ndci
+from .chlorophyll import THRESHOLDS, chlorophyll_a, ndci, risk_class
 
 log = logging.getLogger(__name__)
 
@@ -220,6 +221,74 @@ def _compute_scene(item: dict, st: _State):
 
 def _r1(v):
     return None if v is None or not np.isfinite(v) else round(float(v), 1)
+
+
+def _summarise_area(result: BloomResult, st: _State, weeks, per_week) -> None:
+    area = st.area
+    weekly = np.full((len(weeks), len(st.cells)), np.nan)
+    ts = []
+    for k, obs in enumerate(per_week):
+        if obs:
+            with warnings.catch_warnings():
+                warnings.simplefilter(
+                    "ignore", RuntimeWarning
+                )  # all-NaN cells stay NaN
+                weekly[k] = np.nanmedian(np.vstack([o[0] for o in obs]), axis=0)
+        vals = weekly[k][np.isfinite(weekly[k])]
+        ts.append(
+            {
+                "week": weeks[k].isoformat(),
+                "chl_mean": _r1(vals.mean()) if vals.size else None,
+                "chl_p90": _r1(np.percentile(vals, 90)) if vals.size else None,
+                "valid_pixels_pct": (
+                    round(100.0 * vals.size / len(st.cells)) if st.cells else 0
+                ),
+                "cloud_cover_pct": round(min(o[1] for o in obs)) if obs else 100,
+                "scenes": len(obs),
+                "sensor": "Sentinel-2 MSI L2A",
+            }
+        )
+    result.timeseries[area.id] = ts
+    for i, (_, ll) in enumerate(st.cells):
+        vals = [_r1(v) for v in weekly[:, i]]
+        if any(v is not None for v in vals):
+            result.cells.append(feature(ll, {"area": area.id, "chl": vals}))
+    if area.site:
+        p = st.grid.to_projected(Point(*area.site["lonlat"]))
+        near = [
+            i for i, c in enumerate(st.cells) if c[0].distance(p) <= st.cfg.site_radius
+        ]
+        series = []
+        for k in range(len(weeks)):
+            v = weekly[k, near]
+            v = v[np.isfinite(v)]
+            chl = _r1(v.mean()) if v.size else None
+            series.append(
+                {"week": weeks[k].isoformat(), "chl": chl, "risk": risk_class(chl)}
+            )
+        result.sites.append(
+            {
+                "type": "Feature",
+                "properties": {
+                    "id": area.site["id"],
+                    "name": area.site["name"],
+                    "area": area.id,
+                    "series": series,
+                },
+                "geometry": {"type": "Point", "coordinates": list(area.site["lonlat"])},
+            }
+        )
+    center = area.center or tuple(area.water.centroid.coords[0])
+    result.areas.append(
+        {
+            "id": area.id,
+            "name": area.name,
+            "cell": area.cell_km,
+            "center": list(center),
+            "zoom": area.zoom,
+            "sensor": "Sentinel-2 MSI L2A (ESA Copernicus)",
+        }
+    )
 
 
 def run(
