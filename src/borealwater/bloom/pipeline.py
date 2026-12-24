@@ -7,14 +7,18 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
+from rasterio.enums import Resampling
 from rasterio.features import rasterize
 from shapely.geometry import box, mapping
 
 from .. import __version__
-from ..core.geometry import feature_collection
+from ..core import sentinel2 as s2
 from ..core.cache import cache_dir
+from ..core.geometry import feature_collection
 from ..core.grid import Grid, reproject_geometry
+from ..core.masks import SCL_CLOUDY, SCL_WATER
 from ..core.output import write_json
+from .chlorophyll import chlorophyll_a, ndci
 
 log = logging.getLogger(__name__)
 
@@ -178,3 +182,35 @@ def _scene(item: dict, st: _State):
     else:
         np.savez(f, cells=res[0], cloud=res[1], valid=res[2])
     return res
+
+
+def _compute_scene(item: dict, st: _State):
+    scl = s2.read_window(item["href"]["scl"], st.grid)
+    in_tile = st.aoi & (scl > 0)
+    if in_tile.sum() < 0.05 * st.aoi.sum():
+        return None
+    cloud_pct = 100.0 * (np.isin(scl, SCL_CLOUDY) & in_tile).sum() / in_tile.sum()
+    water = (scl == SCL_WATER) & in_tile
+    if not water.any():
+        return np.full(len(st.cells), np.nan), cloud_pct, 0.0
+    red_dn = s2.read_window(item["href"]["red"], st.grid, Resampling.average).astype(
+        np.float32
+    )
+    re_dn = s2.read_window(
+        item["href"]["rededge1"], st.grid, Resampling.average
+    ).astype(np.float32)
+    x = ndci(
+        re_dn * 1e-4 + item["offset"],
+        red_dn * 1e-4 + item["offset"],
+        min_sum=st.cfg.ndci_min_sum,
+    )
+    ok = water & (red_dn > 0) & (re_dn > 0) & np.isfinite(x)
+    chl = chlorophyll_a(np.where(ok, x, 0.0))
+    totals = np.bincount(
+        st.cell_index[in_tile & (st.cell_index >= 0)], minlength=len(st.cells)
+    )
+    return (
+        cell_medians(chl, ok, st.cell_index, totals, st.cfg.min_cell_valid),
+        cloud_pct,
+        100.0 * ok.sum() / in_tile.sum(),
+    )
