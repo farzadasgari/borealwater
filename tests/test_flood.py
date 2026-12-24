@@ -1,9 +1,11 @@
 import datetime as dt
 
 import numpy as np
+import pytest
 
 from borealwater.flood import (
     detect_water,
+    floodplain_mask,
     median3,
     open_share,
     pick_scene,
@@ -25,6 +27,15 @@ def test_median3_removes_single_speckle():
     a = np.zeros((5, 5))
     a[2, 2] = 100
     assert median3(a)[2, 2] == 0
+
+
+def test_floodplain_mask_height_and_distance():
+    dem = np.array([[0.0, 1.0, 2.0, 10.0]])
+    seeds = np.array([[True, False, False, False]])
+    m = floodplain_mask(dem, seeds, res=40, hand_max=4, dist_max=100)
+    assert m.tolist() == [[True, True, True, False]]
+    with pytest.raises(ValueError):
+        floodplain_mask(dem, np.zeros_like(seeds), res=40)
 
 
 def test_week_starts_are_mondays():
