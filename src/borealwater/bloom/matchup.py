@@ -1,3 +1,12 @@
+"""Satellite / in-situ match-ups for chlorophyll-a.
+
+A match-up pairs a water sample with the Sentinel-2 scene closest in time
+(within ``max_days``) whose small window around the sample point is mostly
+clear water. The satellite value is the median NDCI of the water pixels in
+the window, converted with the same fit as the bloom pipeline. This is the
+standard way to validate an ocean-colour algorithm against monitoring data.
+"""
+
 from __future__ import annotations
 
 import datetime as dt
@@ -15,7 +24,6 @@ from ..core.grid import Grid
 from ..core.masks import SCL_WATER
 from .chlorophyll import chlorophyll_a, ndci
 
-
 log = logging.getLogger(__name__)
 
 ASSETS = ("red", "rededge1", "scl")
@@ -23,6 +31,8 @@ ASSETS = ("red", "rededge1", "scl")
 
 @dataclass(frozen=True)
 class Sample:
+    """One in-situ chlorophyll-a sample (mg/m³ = µg/l) at a lon/lat point."""
+
     id: str
     lon: float
     lat: float
@@ -33,6 +43,8 @@ class Sample:
 
 @dataclass(frozen=True)
 class Matchup:
+    """A sample with its satellite value, or the reason there is none."""
+
     sample: Sample
     scene: str | None = None
     scene_date: dt.date | None = None
@@ -84,10 +96,18 @@ def match_samples(
     max_cloud: float = 90,
     workers: int = 8,
 ) -> list[Matchup]:
+    """Find the closest usable Sentinel-2 scene for every sample.
+
+    ``size`` x ``size`` pixels of ``res`` metres around each sample are read;
+    at least ``min_water`` of them (default: more than half) must be SCL water.
+    Scenes are tried from the closest in time outwards, so the first usable
+    one wins. Samples without a usable scene are returned with ``scene=None``.
+    """
     samples = list(samples)
     min_water = min_water if min_water is not None else size * size // 2 + 1
     zone = s2.utm_zone(epsg)
 
+    # list each tile-month once
     need: dict[tuple[str, int, int], None] = {}
     tile_of = {}
     for s in samples:
@@ -137,6 +157,7 @@ def match_samples(
 
 
 def matchup_stats(insitu: Sequence[float], satellite: Sequence[float]) -> dict:
+    """Agreement statistics: n, bias, MAE, RMSE (mg/m³), log10 RMSE, Pearson r, Spearman rho, OLS slope."""
     a = np.asarray(insitu, dtype=float)
     b = np.asarray(satellite, dtype=float)
     ok = np.isfinite(a) & np.isfinite(b)
