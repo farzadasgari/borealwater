@@ -214,3 +214,7 @@ def _compute_scene(item: dict, st: _State):
         cloud_pct,
         100.0 * ok.sum() / in_tile.sum(),
     )
+
+
+def _r1(v):
+    return None if v is None or not np.isfinite(v) else round(float(v), 1)
