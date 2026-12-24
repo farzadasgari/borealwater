@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import argparse
+import logging
+import os
+import sys
 from pathlib import Path
 
 from . import __version__
@@ -84,3 +87,72 @@ def _pick(items, ids: str | None):
             f"unknown site id(s): {', '.join(unknown)}; choose from {', '.join(sorted(known))}"
         )
     return [x for x in items if x.id in wanted]
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    if args.command in (None, "info"):
+        print(f"borealwater {__version__}")
+        for name, text in MODULES.items():
+            print(f"  {name:8s} {text}")
+        print(f"presets: {', '.join(PRESETS)}")
+        return 0
+    if args.cache:
+        os.environ["BOREALWATER_CACHE"] = str(args.cache)
+    logging.basicConfig(
+        level=logging.INFO if args.verbose else logging.WARNING,
+        format="%(asctime)s %(name)s %(message)s",
+        datefmt="%H:%M:%S",
+    )
+
+    if args.command == "flood":
+        from . import flood
+
+        region = flood.estonia()
+        region.sites = _pick(region.sites, args.sites)
+        result = flood.run(
+            region, args.start, args.end, args.ref_year, workers=args.workers
+        )
+        for s in region.sites:
+            peak = result.peak(s.id)
+            text = (
+                f"peak flood {peak['excess_ha']} ha in the week of {peak['date']}"
+                if peak
+                else "no usable weeks"
+            )
+            print(f"{s.id}: {text}")
+    elif args.command == "wetland":
+        from . import wetland
+
+        result = wetland.run(
+            _pick(wetland.ESTONIA_SITES, args.sites),
+            before=tuple(args.before),
+            after=tuple(args.after),
+            workers=args.workers,
+        )
+        for sid, a in result.assessments.items():
+            print(
+                f"{sid}: effect {a['effect']:+.3f} NDMI ({a['status']})"
+                if a["effect"] is not None
+                else f"{sid}: effect unknown"
+            )
+    else:
+        from . import bloom
+
+        result = bloom.run(
+            _pick(bloom.estonia(), args.sites), args.year, workers=args.workers
+        )
+        for aid, rows in result.timeseries.items():
+            vals = [r["chl_mean"] for r in rows if r["chl_mean"] is not None]
+            print(
+                f"{aid}: highest weekly mean {max(vals):.1f} mg/m3"
+                if vals
+                else f"{aid}: no clear weeks"
+            )
+    for path in result.to_files(args.out):
+        print(f"wrote {path}", file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
