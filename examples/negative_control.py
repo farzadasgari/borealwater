@@ -1,3 +1,12 @@
+"""Figure: rewetting effect at the two restored bogs against four bogs with no restoration works.
+
+    python examples/negative_control.py [--out out/negative_control]
+
+A method that works should give effects near zero on bogs where nothing was
+done. The spread of those control effects is the noise level a real effect
+must clear. Each effect carries a 95 % bootstrap interval over the summers.
+"""
+
 import argparse
 import logging
 from pathlib import Path
@@ -8,6 +17,8 @@ from _style import BLUE, GRID, MUTED, apply
 import borealwater as bow
 
 BEFORE, AFTER = (2017, 2018), (2022, 2025)
+# Bogs with no known ditch-blocking works in 2017-2025 (to be confirmed against the Environmental Board's
+# restoration register before publication). Centres are approximate; the largest open-bog patch nearby is used.
 CONTROLS = [
     bow.wetland.WetlandSite("mannikjarve", "Männikjärve (Endla)", (26.255, 58.875)),
     bow.wetland.WetlandSite("meenikunno", "Meenikunno", (27.29, 57.93)),

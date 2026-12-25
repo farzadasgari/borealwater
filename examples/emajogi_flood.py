@@ -1,3 +1,12 @@
+"""Figure: the 2024-25 flood season on the Emajõgi (Tartu to Lake Peipsi) from Sentinel-1.
+
+    python examples/emajogi_flood.py [--out out/emajogi]
+
+Downloads only the radar pixels over the site (first run about 15-30 min,
+cached reruns under a minute). Expected: peak flood of 488 ha in the week of
+10 February 2025, the ice-jam period.
+"""
+
 import argparse
 import datetime as dt
 import logging

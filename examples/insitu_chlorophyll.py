@@ -1,3 +1,16 @@
+"""Figure: Sentinel-2 chlorophyll-a against the Estonian state monitoring samples, summer 2025.
+
+    python examples/insitu_chlorophyll.py [--days 1] [--out out/insitu]
+
+The in-situ values come from the open API of the Estonian Environment Agency
+(keskkonnaandmed.envir.ee, national environmental monitoring programme): every
+chlorophyll-a sample from Lake Peipsi, Lake Võrtsjärv and Pärnu Bay taken
+between mid-May and mid-October 2025. Each sample is paired with the closest
+Sentinel-2 scene within ``--days`` days whose 3 x 3 pixel window (60 m) is
+mostly clear water. No calibration to these data is applied: the satellite
+values use the global NDCI fit of the bloom module unchanged.
+"""
+
 import argparse
 import datetime as dt
 import json
@@ -44,7 +57,7 @@ def fetch_samples(start: str, end: str) -> list[bow.bloom.Sample]:
         group = WATERS.get(r["veekogu_nimi"])
         if not group or r["vaartus_arv_moodetud"] is None or r["vaartus_staatus"] != "VALID":
             continue
-        north = float(r["proov_vaatlus_koordx"] or r["seirekoht_koordx"])
+        north = float(r["proov_vaatlus_koordx"] or r["seirekoht_koordx"])  # L-EST97 x is northing
         east = float(r["proov_vaatlus_koordy"] or r["seirekoht_koordy"])
         lon, lat = to_lonlat.transform(east, north)
         when = dt.date.fromisoformat(r["seireaeg_algus"][:10])

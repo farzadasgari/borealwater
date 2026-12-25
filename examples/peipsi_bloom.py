@@ -1,3 +1,11 @@
+"""Figure: summer 2025 chlorophyll-a in Lake Peipsi, Lake Võrtsjärv and Pärnu Bay, from Sentinel-2.
+
+    python examples/peipsi_bloom.py [--out out/bloom]
+
+Expected: highest weekly lake means of about 25.7 mg/m3 (Peipsi) and 31.8 mg/m3 (Võrtsjärv).
+Values are an uncalibrated NDCI estimate: read them as relative change.
+"""
+
 import argparse
 import datetime as dt
 import logging

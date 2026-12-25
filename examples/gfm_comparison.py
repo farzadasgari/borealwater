@@ -1,3 +1,12 @@
+"""Figure: weekly flood area from borealwater against Copernicus Global Flood Monitoring (GFM), winter 2024-25.
+
+    python examples/gfm_comparison.py [--out out/gfm]
+
+For every week, GFM's ensemble flood map of the same Sentinel-1 acquisition is
+read from the open EODC catalogue and both maps are counted on the same
+pixels: the land where GFM gives an answer (outside its exclusion mask).
+"""
+
 import argparse
 import json
 import logging
@@ -44,6 +53,7 @@ def main() -> None:
         ours = [r["ours_ha"] for r in rows]
         gfm = [r["gfm_ha"] for r in rows]
         r = stats.pearsonr(ours, gfm).statistic
+        # break the lines where weeks are missing (ice, wind or no GFM map), so no week is interpolated
         x, y1, y2 = [], [], []
         for i, row in enumerate(rows):
             day = np.datetime64(row["date"])
