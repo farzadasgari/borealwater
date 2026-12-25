@@ -1,6 +1,12 @@
 import pytest
 
-from borealwater.wetland import baci_effect, classify_effect, period_mean
+from borealwater.wetland import (
+    baci_effect,
+    classify_effect,
+    period_mean,
+    baci_uncertainty,
+    yearly_differences,
+)
 
 
 def test_period_mean_with_years_and_dates():
@@ -27,8 +33,6 @@ def test_baci_effect_cancels_shared_weather():
 
 
 def test_baci_uncertainty_interval_and_permutation():
-    from borealwater.wetland import baci_uncertainty, yearly_differences
-
     series = [
         {"year": y, "s": s, "r": r}
         for y, s, r in [

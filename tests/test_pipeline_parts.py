@@ -98,14 +98,26 @@ def test_presets():
 
 
 def test_settings_overrides_and_cache_tags():
-    import dataclasses
-
     f = bow.flood.FloodSettings()
     assert f.threshold_db == -18.0 and f.min_open == 60 and f.ref_months == (7, 8)
-    assert dataclasses.replace(f, threshold_db=-19).threshold_db == -19
+    assert dt.replace(f, threshold_db=-19).threshold_db == -19
     w = bow.wetland.WetlandSettings()
     assert w.scene_cache_tag() == ""
     assert bow.wetland.WetlandSettings(min_clear=0.7).scene_cache_tag().startswith("-")
     assert bow.bloom.BloomSettings().n_weeks == 14
     with pytest.raises(TypeError):
-        dataclasses.replace(f, not_a_setting=1)
+        dt.replace(f, not_a_setting=1)
+
+
+def test_matchup_stats_perfect_and_biased():
+    a = np.array([5.0, 10.0, 20.0, 40.0])
+    s = bow.bloom.matchup_stats(a, a)
+    assert (
+        s["n"] == 4
+        and s["rmse"] == 0
+        and abs(s["pearson_r"] - 1) < 1e-12
+        and abs(s["slope"] - 1) < 1e-12
+    )
+    s = bow.bloom.matchup_stats(a, a + 2)
+    assert abs(s["bias"] - 2) < 1e-12 and abs(s["mae"] - 2) < 1e-12
+    assert bow.bloom.matchup_stats([1.0, np.nan], [1.0, 2.0]) == {"n": 1}
