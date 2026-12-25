@@ -6,6 +6,7 @@ import pytest
 from shapely.geometry import box
 
 import borealwater as bow
+from borealwater.bloom import pipeline as bp
 from borealwater.core.grid import Grid
 from borealwater.flood import pipeline as fp
 from borealwater.wetland import pipeline as wp
@@ -91,7 +92,7 @@ def test_wetland_summary(tmp_path):
     site = bow.wetland.WetlandSite(
         "w", "Bog", (26.8, 59.27), works="2018-2021", restoration_date="2019-07"
     )
-    grid = Grid.from_center(site.center, 400, 20)  # 40 x 40 px
+    grid = Grid.from_center(site.center, 400, 20)
     zones = {k: np.zeros(grid.shape, bool) for k in ("site", "buffer", "reference")}
     zones["site"][10:30, 10:30] = True
     zones["buffer"][5:10, 10:30] = True
@@ -123,3 +124,29 @@ def test_wetland_summary(tmp_path):
         f["properties"]["change"] == pytest.approx(0.08) for f in site_cells
     )
     assert len(r.to_files(tmp_path)) == 5
+
+
+def test_bloom_summary(tmp_path):
+    area = bow.bloom.BloomArea(
+        "l",
+        "Lake",
+        box(27.0, 58.4, 27.1, 58.45),
+        1.0,
+        site={"id": "s", "name": "Shore", "lonlat": (27.05, 58.42)},
+    )
+    st = bp._prepare(area, 32635)
+    n = len(st.cells)
+    weeks = bow.bloom.season_weeks(2025, n=3)
+    obs = [
+        [(np.full(n, 10.0), 20.0, 80.0), (np.full(n, 30.0), 50.0, 60.0)],
+        [],
+        [(np.full(n, 60.0), 5.0, 90.0)],
+    ]
+    result = bow.bloom.BloomResult({}, [w.isoformat() for w in weeks], [], {}, [], [])
+    bp._summarise_area(result, st, weeks, obs)
+    ts = result.timeseries["l"]
+    assert [t["chl_mean"] for t in ts] == [20.0, None, 60.0]
+    assert ts[0]["cloud_cover_pct"] == 20 and ts[1]["cloud_cover_pct"] == 100
+    risks = [x["risk"] for x in result.sites[0]["properties"]["series"]]
+    assert risks == ["moderate", None, "elevated"]
+    assert len(result.cells) == n and len(result.to_files(tmp_path)) == 3
