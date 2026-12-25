@@ -1,3 +1,10 @@
+"""Figure: summer wetness of two restored bogs versus reference bogs (BACI), from Sentinel-2.
+
+    python examples/sirtsi_rewetting.py [--out out/wetland]
+
+Expected: Sirtsi effect +0.038 NDMI (clear signal), Ohepalu +0.007 (no clear signal).
+"""
+
 import argparse
 import logging
 from pathlib import Path

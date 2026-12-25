@@ -1,0 +1,18 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "borealwater: account-free satellite monitoring of floods, peatland rewetting and lake chlorophyll-a"
+type: software
+authors:
+  - family-names: Asgari
+    given-names: Farzad
+    orcid: "https://orcid.org/0009-0008-3800-0408"
+license: MIT
+repository-code: "https://github.com/farzadasgari/borealwater"
+version: 0.1.0.dev0
+keywords:
+  - remote sensing
+  - Sentinel-1
+  - Sentinel-2
+  - flood mapping
+  - peatland rewetting
+  - chlorophyll-a
