@@ -2,11 +2,13 @@ import datetime as dt
 import json
 
 import numpy as np
+import pytest
 from shapely.geometry import box
 
 import borealwater as bow
 from borealwater.core.grid import Grid
 from borealwater.flood import pipeline as fp
+from borealwater.wetland import pipeline as wp
 
 
 def _flood_state():
@@ -83,3 +85,41 @@ def test_flood_summary(monkeypatch, tmp_path):
         ]
         == "weeks with data"
     )
+
+
+def test_wetland_summary(tmp_path):
+    site = bow.wetland.WetlandSite(
+        "w", "Bog", (26.8, 59.27), works="2018-2021", restoration_date="2019-07"
+    )
+    grid = Grid.from_center(site.center, 400, 20)  # 40 x 40 px
+    zones = {k: np.zeros(grid.shape, bool) for k in ("site", "buffer", "reference")}
+    zones["site"][10:30, 10:30] = True
+    zones["buffer"][5:10, 10:30] = True
+    zones["reference"][:3, :3] = True
+    ids, cells = wp._cells(zones, grid, 200)
+    st = wp._State(site, grid, zones, ids, cells)
+    for y, site_v, ref_v in (
+        (2017, 0.20, 0.20),
+        (2018, 0.20, 0.20),
+        (2022, 0.30, 0.22),
+        (2023, 0.30, 0.22),
+    ):
+        nd = np.full(grid.shape, ref_v, np.float32)
+        nd[zones["site"] | zones["buffer"]] = site_v
+        st.years[y] = {
+            "ndmi": nd,
+            "water": np.zeros(grid.shape, np.float32),
+            "scenes": 3,
+        }
+    r = wp._summarise([st], [2017, 2018, 2022, 2023], (2017, 2018), (2022, 2023))
+    a = r.assessments["w"]
+    assert a["effect"] == pytest.approx(0.08) and a["status"] == "green"
+    assert (
+        r.timeseries["w"][0]["scenes"] == 3
+        and r.metadata["restoration_works"] == "2018-2021"
+    )
+    site_cells = [f for f in r.wetness if f["properties"]["zone"] == "site"]
+    assert site_cells and any(
+        f["properties"]["change"] == pytest.approx(0.08) for f in site_cells
+    )
+    assert len(r.to_files(tmp_path)) == 5
