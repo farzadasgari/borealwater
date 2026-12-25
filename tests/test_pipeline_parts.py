@@ -39,12 +39,7 @@ def test_build_zones_finds_central_bog_and_reference():
 def test_zone_mean_needs_enough_finite_pixels():
     v = np.array([0.2, 0.4, np.nan, np.nan])
     assert bow.wetland.zone_mean(v, np.ones(4, bool)) == pytest.approx(0.3)
-    assert (
-        bow.wetland.zone_mean(
-            np.array([0.2, np.nan, np.nan, np.nan, np.nan]), np.ones(5, bool)
-        )
-        is None
-    )
+    assert bow.wetland.zone_mean(np.array([0.2, np.nan, np.nan, np.nan, np.nan]), np.ones(5, bool)) is None
 
 
 def test_summer_composites_median_and_water_share():
@@ -82,11 +77,7 @@ def test_cell_medians_respect_min_valid():
 
 def test_season_weeks_start_on_monday():
     w = bow.bloom.season_weeks(2025)
-    assert (
-        w[0] == dt.date(2025, 6, 2)
-        and len(w) == 14
-        and all(d.weekday() == 0 for d in w)
-    )
+    assert w[0] == dt.date(2025, 6, 2) and len(w) == 14 and all(d.weekday() == 0 for d in w)
 
 
 def test_presets():
@@ -112,21 +103,14 @@ def test_settings_overrides_and_cache_tags():
 def test_matchup_stats_perfect_and_biased():
     a = np.array([5.0, 10.0, 20.0, 40.0])
     s = bow.bloom.matchup_stats(a, a)
-    assert (
-        s["n"] == 4
-        and s["rmse"] == 0
-        and abs(s["pearson_r"] - 1) < 1e-12
-        and abs(s["slope"] - 1) < 1e-12
-    )
+    assert s["n"] == 4 and s["rmse"] == 0 and abs(s["pearson_r"] - 1) < 1e-12 and abs(s["slope"] - 1) < 1e-12
     s = bow.bloom.matchup_stats(a, a + 2)
     assert abs(s["bias"] - 2) < 1e-12 and abs(s["mae"] - 2) < 1e-12
     assert bow.bloom.matchup_stats([1.0, np.nan], [1.0, 2.0]) == {"n": 1}
 
 
 def test_gfm_scene_time():
-    t = bow.flood.gfm.scene_time(
-        "S1A_IW_GRDH_1SDV_20250210T042557_20250210T042622_058334_073456_ABCD"
-    )
+    t = bow.flood.gfm.scene_time("S1A_IW_GRDH_1SDV_20250210T042557_20250210T042622_058334_073456_ABCD")
     assert t == dt.datetime(2025, 2, 10, 4, 25, 57)
     with pytest.raises(ValueError):
         bow.flood.gfm.scene_time("no-time-here")

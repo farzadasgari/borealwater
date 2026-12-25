@@ -30,15 +30,9 @@ def _common(p: argparse.ArgumentParser, out: str) -> None:
         default="estonia",
         help="region preset (default: estonia)",
     )
-    p.add_argument(
-        "--sites", help="comma-separated site ids of the preset (default: all)"
-    )
-    p.add_argument(
-        "--out", type=Path, default=Path(out), help=f"output folder (default: {out})"
-    )
-    p.add_argument(
-        "--workers", type=int, default=8, help="parallel downloads (default: 8)"
-    )
+    p.add_argument("--sites", help="comma-separated site ids of the preset (default: all)")
+    p.add_argument("--out", type=Path, default=Path(out), help=f"output folder (default: {out})")
+    p.add_argument("--workers", type=int, default=8, help="parallel downloads (default: 8)")
     p.add_argument(
         "--cache",
         type=Path,
@@ -48,12 +42,8 @@ def _common(p: argparse.ArgumentParser, out: str) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        prog="borealwater", description=__doc__.split("\n\n")[0]
-    )
-    parser.add_argument(
-        "--version", action="version", version=f"%(prog)s {__version__}"
-    )
+    parser = argparse.ArgumentParser(prog="borealwater", description=__doc__.split("\n\n")[0])
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = parser.add_subparsers(dest="command", metavar="command")
     sub.add_parser("info", help="list the modules and presets")
 
@@ -70,12 +60,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("wetland", help=MODULES["wetland"])
     _common(p, "out/wetland")
-    p.add_argument(
-        "--before", type=int, nargs=2, default=(2017, 2018), metavar=("FIRST", "LAST")
-    )
-    p.add_argument(
-        "--after", type=int, nargs=2, default=(2022, 2025), metavar=("FIRST", "LAST")
-    )
+    p.add_argument("--before", type=int, nargs=2, default=(2017, 2018), metavar=("FIRST", "LAST"))
+    p.add_argument("--after", type=int, nargs=2, default=(2022, 2025), metavar=("FIRST", "LAST"))
 
     p = sub.add_parser("bloom", help=MODULES["bloom"])
     _common(p, "out/bloom")
@@ -90,9 +76,7 @@ def _pick(items, ids: str | None):
     known = {x.id for x in items}
     unknown = [i for i in wanted if i not in known]
     if unknown:
-        raise SystemExit(
-            f"unknown site id(s): {', '.join(unknown)}; choose from {', '.join(sorted(known))}"
-        )
+        raise SystemExit(f"unknown site id(s): {', '.join(unknown)}; choose from {', '.join(sorted(known))}")
     return [x for x in items if x.id in wanted]
 
 
@@ -117,16 +101,10 @@ def main(argv: list[str] | None = None) -> int:
 
         region = flood.estonia()
         region.sites = _pick(region.sites, args.sites)
-        result = flood.run(
-            region, args.start, args.end, args.ref_year, workers=args.workers
-        )
+        result = flood.run(region, args.start, args.end, args.ref_year, workers=args.workers)
         for s in region.sites:
             peak = result.peak(s.id)
-            text = (
-                f"peak flood {peak['excess_ha']} ha in the week of {peak['date']}"
-                if peak
-                else "no usable weeks"
-            )
+            text = f"peak flood {peak['excess_ha']} ha in the week of {peak['date']}" if peak else "no usable weeks"
             print(f"{s.id}: {text}")
     elif args.command == "wetland":
         from . import wetland
@@ -146,16 +124,10 @@ def main(argv: list[str] | None = None) -> int:
     else:
         from . import bloom
 
-        result = bloom.run(
-            _pick(bloom.estonia(), args.sites), args.year, workers=args.workers
-        )
+        result = bloom.run(_pick(bloom.estonia(), args.sites), args.year, workers=args.workers)
         for aid, rows in result.timeseries.items():
             vals = [r["chl_mean"] for r in rows if r["chl_mean"] is not None]
-            print(
-                f"{aid}: highest weekly mean {max(vals):.1f} mg/m3"
-                if vals
-                else f"{aid}: no clear weeks"
-            )
+            print(f"{aid}: highest weekly mean {max(vals):.1f} mg/m3" if vals else f"{aid}: no clear weeks")
     for path in result.to_files(args.out):
         print(f"wrote {path}", file=sys.stderr)
     return 0

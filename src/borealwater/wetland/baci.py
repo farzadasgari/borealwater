@@ -14,9 +14,7 @@ CLEAR_EFFECT = 0.03
 WEAK_EFFECT = 0.01
 
 
-def period_mean(
-    series: Iterable[Mapping], key: str, period: tuple[int, int], year_key: str = "year"
-) -> float | None:
+def period_mean(series: Iterable[Mapping], key: str, period: tuple[int, int], year_key: str = "year") -> float | None:
     """Mean of ``key`` over records whose year lies in ``period`` (inclusive); ``None`` if empty.
 
     ``year_key`` may hold an int (2022) or a date string ("2022-07").
@@ -51,9 +49,7 @@ def baci_effect(
     return BaciResult(site_after - site_before, reference_after - reference_before)
 
 
-def classify_effect(
-    effect: float | None, clear: float = CLEAR_EFFECT, weak: float = WEAK_EFFECT
-) -> str | None:
+def classify_effect(effect: float | None, clear: float = CLEAR_EFFECT, weak: float = WEAK_EFFECT) -> str | None:
     """``"clear"``, ``"weak"`` or ``"none"`` for an effect; ``None`` if the effect is unknown."""
     if effect is None:
         return None
@@ -113,9 +109,7 @@ def baci_uncertainty(
         raise ValueError("need at least one before and one after year")
     effect = float(a.mean() - b.mean())
     rng = np.random.default_rng(seed)
-    boots = rng.choice(a, (n_boot, a.size)).mean(axis=1) - rng.choice(
-        b, (n_boot, b.size)
-    ).mean(axis=1)
+    boots = rng.choice(a, (n_boot, a.size)).mean(axis=1) - rng.choice(b, (n_boot, b.size)).mean(axis=1)
     tail = (1 - level) / 2
     low, high = np.quantile(boots, [tail, 1 - tail])
     pooled = np.concatenate([b, a])

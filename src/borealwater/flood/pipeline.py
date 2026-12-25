@@ -58,23 +58,15 @@ class FloodSettings:
 
     threshold_db: float = WATER_DB  #: VV sigma0 below this (dB) is water
     min_coverage: float = MIN_COVERAGE  #: share of the site a pass must cover
-    min_open: int = (
-        MIN_OPEN  #: % of normal water that must look open, else "Ice or wind"
-    )
+    min_open: int = MIN_OPEN  #: % of normal water that must look open, else "Ice or wind"
     hand_max: float = HAND_MAX  #: floodplain: metres above the nearest water
     hand_dist: float = HAND_DIST  #: floodplain: metres from the nearest water
     jrc_min: float = JRC_MIN  #: JRC occurrence (%) that marks permanent water
     res: float = RES  #: grid size, metres
     min_poly_ha: float = MIN_POLY_HA  #: smallest flood patch drawn as a polygon
-    freq_cell: float = (
-        FREQ_CELL  #: flood-frequency cell size, metres (a multiple of ``res``)
-    )
-    ref_months: tuple[int, ...] = (
-        REF_MONTHS  #: months of the reference (normal water) season
-    )
-    winter_months: tuple[int, ...] = (
-        WINTER_MONTHS  #: weeks in these months are flagged "Low (winter)"
-    )
+    freq_cell: float = FREQ_CELL  #: flood-frequency cell size, metres (a multiple of ``res``)
+    ref_months: tuple[int, ...] = REF_MONTHS  #: months of the reference (normal water) season
+    winter_months: tuple[int, ...] = WINTER_MONTHS  #: weeks in these months are flagged "Low (winter)"
 
 
 @dataclass(frozen=True)
@@ -151,9 +143,7 @@ class FloodResult:
                 },
             ),
             write_json(out / "extent.json", feature_collection(self.extent, meta)),
-            write_json(
-                out / "reference_water.json", feature_collection(self.reference, meta)
-            ),
+            write_json(out / "reference_water.json", feature_collection(self.reference, meta)),
             write_json(
                 out / "frequency.json",
                 feature_collection(
@@ -187,10 +177,7 @@ def _prepare(site: FloodSite, region: FloodRegion, res: float = RES) -> _State:
 
 def _cached_sigma0(scene: dict, st: _State) -> np.ndarray | None:
     """sigma0 on the site grid, kept as float16 (about 0.004 dB) so method changes rerun in seconds."""
-    f = (
-        cache_dir("flood", "sigma0", f"{st.site.id}-{st.grid.key}")
-        / f"{scene['id']}.npy"
-    )
+    f = cache_dir("flood", "sigma0", f"{st.site.id}-{st.grid.key}") / f"{scene['id']}.npy"
     if f.exists():
         a = np.load(f)
         return None if a.size == 1 else a.astype(np.float32)
@@ -203,9 +190,7 @@ def _cached_sigma0(scene: dict, st: _State) -> np.ndarray | None:
     return s0.astype(np.float32)
 
 
-def _process(
-    scene: dict, st: _State, threshold_db: float, min_coverage: float
-) -> dict | None:
+def _process(scene: dict, st: _State, threshold_db: float, min_coverage: float) -> dict | None:
     try:
         s0 = _cached_sigma0(scene, st)
     except Exception as e:  # one broken product must not stop a run
@@ -227,9 +212,7 @@ def _process(
     }
 
 
-def _floodplain(
-    st: _State, ref: np.ndarray, rivers: Sequence, cfg: FloodSettings
-) -> np.ndarray:
+def _floodplain(st: _State, ref: np.ndarray, rivers: Sequence, cfg: FloodSettings) -> np.ndarray:
     f = cache_dir("flood", "floodplain") / f"{st.site.id}-{st.grid.key}.npz"
     if f.exists():
         z = np.load(f)
@@ -237,9 +220,7 @@ def _floodplain(
     else:
         dem, jrc = copernicus_dem(st.grid), jrc_occurrence(st.grid)
         np.savez_compressed(f, dem=dem, jrc=jrc)
-    lines = st.grid.rasterize(
-        [st.grid.to_projected(r) for r in rivers], all_touched=True
-    )
+    lines = st.grid.rasterize([st.grid.to_projected(r) for r in rivers], all_touched=True)
     seeds = ref | lines | (np.nan_to_num(jrc) >= cfg.jrc_min)
     if not (seeds & np.isfinite(dem)).any():
         return np.ones(st.grid.shape, bool)
@@ -256,9 +237,7 @@ def _reference(results: list[dict], shape: tuple[int, int]) -> np.ndarray:
 
 
 def _lonlat_multipolygon(mask: np.ndarray, grid: Grid, min_ha: float) -> dict | None:
-    g = mask_to_geometry(
-        mask, grid.transform, min_ha, simplify=grid.res * 0.6, connectivity=8
-    )
+    g = mask_to_geometry(mask, grid.transform, min_ha, simplify=grid.res * 0.6, connectivity=8)
     return None if g is None else as_multipolygon(grid.to_lonlat(g))
 
 
@@ -313,10 +292,7 @@ def run(
     states = [_prepare(s, region, cfg.res) for s in region.sites]
     days = [start + dt.timedelta(days=k) for k in range((end - start).days + 1)]
     ref_days = [
-        d
-        for m in cfg.ref_months
-        for k in range(31)
-        if (d := dt.date(ref_year, m, 1) + dt.timedelta(days=k)).month == m
+        d for m in cfg.ref_months for k in range(31) if (d := dt.date(ref_year, m, 1) + dt.timedelta(days=k)).month == m
     ]
     scenes = find_scenes(
         days + ref_days,
@@ -413,9 +389,7 @@ def _summarise(states, region, start, end, ref_year, weeks, cfg: FloodSettings):
             for r in candidates:
                 r["open_ref"] = open_share(r["water"], r["valid"], ref)
             r = pick_scene(candidates, min_open=None)
-            if r is None or (
-                r["open_ref"] is not None and r["open_ref"] < cfg.min_open
-            ):
+            if r is None or (r["open_ref"] is not None and r["open_ref"] < cfg.min_open):
                 row = {
                     "date": w.isoformat(),
                     "flooded_area_ha": None,
@@ -423,26 +397,18 @@ def _summarise(states, region, start, end, ref_year, weeks, cfg: FloodSettings):
                     "quality": "No data" if r is None else "Ice or wind",
                 }
                 if r is not None:
-                    row.update(
-                        acquired=r["date"], open_ref_pct=r["open_ref"], scene=r["id"]
-                    )
+                    row.update(acquired=r["date"], open_ref_pct=r["open_ref"], scene=r["id"])
                 series.append(row)
                 continue
             used.add(r["id"])
             excess = r["water"] & ~ref & plain
             excess_count += excess
             seen += r["valid"]
-            area, ex = float((r["water"] & (ref | plain)).sum() * ha), float(
-                excess.sum() * ha
-            )
+            area, ex = float((r["water"] & (ref | plain)).sum() * ha), float(excess.sum() * ha)
             if w.month in cfg.winter_months:
                 q = "Low (winter)"
             else:
-                q = (
-                    "Good"
-                    if r["coverage"] > 0.97 and (r["open_ref"] or 0) >= 80
-                    else "Moderate"
-                )
+                q = "Good" if r["coverage"] > 0.97 and (r["open_ref"] or 0) >= 80 else "Moderate"
             series.append(
                 {
                     "date": w.isoformat(),
@@ -485,9 +451,7 @@ def _summarise(states, region, start, end, ref_year, weeks, cfg: FloodSettings):
                 "description": s.description or {},
             }
         )
-        result.frequency.extend(
-            frequency_cells(grid, excess_count, seen, s.id, cfg.freq_cell)
-        )
+        result.frequency.extend(frequency_cells(grid, excess_count, seen, s.id, cfg.freq_cell))
         result.layers[s.id] = {
             "grid": grid,
             "mask": st.mask,

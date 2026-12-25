@@ -15,9 +15,7 @@ HAND_MAX = 4.0
 HAND_DIST = 5000.0
 
 
-def height_above_nearest_water(
-    dem: np.ndarray, seeds: np.ndarray, res: float
-) -> tuple[np.ndarray, np.ndarray]:
+def height_above_nearest_water(dem: np.ndarray, seeds: np.ndarray, res: float) -> tuple[np.ndarray, np.ndarray]:
     """Return ``(hand, distance_m)``: elevation above, and distance to, the nearest seed pixel.
 
     ``seeds`` marks permanent water (reference water, rivers, JRC occurrence).

@@ -48,12 +48,8 @@ def _hemi(lat: int, lon: int) -> dict:
 def _tiles(grid: Grid, size: int, anchor_top: bool = False) -> list[tuple[int, int]]:
     """(lat, lon) names of the ``size``-degree tiles that touch the grid."""
     west, south, east, north = grid.lonlat_bounds()
-    lons = range(
-        math.floor(west / size) * size, math.floor(east / size) * size + 1, size
-    )
-    lats = range(
-        math.floor(south / size) * size, math.floor(north / size) * size + 1, size
-    )
+    lons = range(math.floor(west / size) * size, math.floor(east / size) * size + 1, size)
+    lats = range(math.floor(south / size) * size, math.floor(north / size) * size + 1, size)
     if anchor_top:  # tile named by its northern edge (JRC)
         lats = range(lats.start + size, lats.stop + size, size)
     return [(lat, lon) for lat in lats for lon in lons]
@@ -88,9 +84,7 @@ def copernicus_dem(grid: Grid) -> np.ndarray:
     dem = np.full(grid.shape, np.nan, np.float32)
     for lat, lon in _tiles(grid, 1):
         try:
-            part = warp_to_grid(
-                DEM_URL.format(**_hemi(lat, lon)), grid, Resampling.bilinear, -32767
-            )
+            part = warp_to_grid(DEM_URL.format(**_hemi(lat, lon)), grid, Resampling.bilinear, -32767)
         except RasterioIOError:  # no tile: open sea
             continue
         dem = np.where(np.isnan(dem), part, dem)
@@ -101,9 +95,7 @@ def jrc_occurrence(grid: Grid) -> np.ndarray:
     """JRC surface-water occurrence (%, 0-100) on the grid, maximum resampling; NaN where unknown."""
     occ = np.full(grid.shape, np.nan, np.float32)
     for lat, lon in _tiles(grid, 10, anchor_top=True):
-        part = warp_to_grid(
-            JRC_URL.format(**_hemi(lat, lon)), grid, Resampling.max, 255
-        )
+        part = warp_to_grid(JRC_URL.format(**_hemi(lat, lon)), grid, Resampling.max, 255)
         occ = np.where(np.isnan(occ), part, occ)
     return occ
 

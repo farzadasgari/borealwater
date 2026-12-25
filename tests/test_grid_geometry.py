@@ -17,9 +17,7 @@ def test_from_bounds_snaps_outwards():
 def test_from_center_is_square_and_centred():
     g = Grid.from_center((26.8, 59.27), 9000, 20)
     assert g.shape == (900, 900)
-    lon, lat = g.to_lonlat(
-        Point((g.bounds[0] + g.bounds[2]) / 2, (g.bounds[1] + g.bounds[3]) / 2)
-    ).coords[0]
+    lon, lat = g.to_lonlat(Point((g.bounds[0] + g.bounds[2]) / 2, (g.bounds[1] + g.bounds[3]) / 2)).coords[0]
     assert lon == pytest.approx(26.8) and lat == pytest.approx(59.27)
 
 
@@ -68,10 +66,6 @@ def test_bundled_layers_and_lazy_modules():
     assert len(bow.data.rivers()) >= 3
     with pytest.raises(KeyError):
         bow.data.lake("Loch Ness")
-    assert (
-        callable(bow.flood.run)
-        and callable(bow.wetland.run)
-        and callable(bow.bloom.run)
-    )
+    assert callable(bow.flood.run) and callable(bow.wetland.run) and callable(bow.bloom.run)
     with pytest.raises(AttributeError):
-        bow.nothing
+        bow.nothing  # noqa: B018

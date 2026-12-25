@@ -17,17 +17,13 @@ def ndci(red_edge: np.ndarray, red: np.ndarray, min_sum: float = 0.005) -> np.nd
     return normalized_difference(red_edge, red, min_sum=min_sum)
 
 
-def chlorophyll_a(
-    ndci_values: np.ndarray, clip: tuple[float, float] = NDCI_RANGE
-) -> np.ndarray:
+def chlorophyll_a(ndci_values: np.ndarray, clip: tuple[float, float] = NDCI_RANGE) -> np.ndarray:
     """Chlorophyll-a (mg/m3) = 14.039 + 86.115 NDCI + 194.325 NDCI^2 (Mishra and Mishra 2012)."""
     x = np.clip(np.asarray(ndci_values, dtype=np.float64), *clip)
     return 14.039 + 86.115 * x + 194.325 * x**2
 
 
-def risk_class(
-    chl: float | None, thresholds: tuple[float, float] = THRESHOLDS
-) -> str | None:
+def risk_class(chl: float | None, thresholds: tuple[float, float] = THRESHOLDS) -> str | None:
     """``"low"``, ``"moderate"`` or ``"elevated"`` for a chlorophyll-a value; ``None`` if missing."""
     if chl is None or not np.isfinite(chl):
         return None

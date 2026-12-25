@@ -117,8 +117,7 @@ def find_scenes(
     candidates = [
         p
         for p, n in names
-        if (pass_time is None or pass_time.search(p))
-        and (orbits is None or relative_orbit(n) in orbits)
+        if (pass_time is None or pass_time.search(p)) and (orbits is None or relative_orbit(n) in orbits)
     ]
     log.info("%d days listed, %d candidate products", len(days), len(candidates))
     with cf.ThreadPoolExecutor(workers) as ex:
@@ -133,13 +132,9 @@ def coverage(scene: dict, footprint) -> float:
     return shape(scene["footprint"]).intersection(footprint).area / footprint.area
 
 
-def calibration(
-    path: str, pol: str = "vv"
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def calibration(path: str, pol: str = "vv") -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """sigmaNought look-up table of a product: (lines, pixels, values[lines, pixels])."""
-    root = ET.fromstring(
-        http_get(f"{BUCKET}/{path}/annotation/calibration/calibration-iw-{pol}.xml")
-    )
+    root = ET.fromstring(http_get(f"{BUCKET}/{path}/annotation/calibration/calibration-iw-{pol}.xml"))
     lines, pixels, values = [], None, []
     for v in root.iter("calibrationVector"):
         lines.append(int(v.findtext("line")))
@@ -160,9 +155,7 @@ def interp_lut(
 ) -> np.ndarray:
     """Bilinear interpolation of a calibration table at image ``rows`` x ``cols``."""
     along = np.array([np.interp(cols, pixels, t) for t in table])
-    return np.array(
-        [np.interp(rows, lines, along[:, j]) for j in range(along.shape[1])]
-    ).T
+    return np.array([np.interp(rows, lines, along[:, j]) for j in range(along.shape[1])]).T
 
 
 def sigma0_on_grid(
@@ -183,12 +176,8 @@ def sigma0_on_grid(
         rows, cols = gcp_t.rowcol(lon.ravel(), lat.ravel(), op=lambda v: v)
         rows = np.asarray(rows, float).reshape(shape_)
         cols = np.asarray(cols, float).reshape(shape_)
-        r0, r1 = int(max(0, np.floor(rows.min()) - looks)), int(
-            min(ds.height, np.ceil(rows.max()) + looks)
-        )
-        c0, c1 = int(max(0, np.floor(cols.min()) - looks)), int(
-            min(ds.width, np.ceil(cols.max()) + looks)
-        )
+        r0, r1 = int(max(0, np.floor(rows.min()) - looks)), int(min(ds.height, np.ceil(rows.max()) + looks))
+        c0, c1 = int(max(0, np.floor(cols.min()) - looks)), int(min(ds.width, np.ceil(cols.max()) + looks))
         if r1 - r0 < looks * 4 or c1 - c0 < looks * 4:
             return None
         r1 = r0 + (r1 - r0) // looks * looks  # whole multilook blocks

@@ -19,12 +19,8 @@ def test_ndmi_needs_some_signal():
 def test_chlorophyll_from_ndci_matches_mishra():
     assert np.isclose(chlorophyll_a(np.array([0.0]))[0], 14.039)
     x = 0.1
-    assert np.isclose(
-        chlorophyll_a(np.array([x]))[0], 14.039 + 86.115 * x + 194.325 * x * x
-    )
-    assert np.isclose(
-        chlorophyll_a(np.array([1.0]))[0], chlorophyll_a(np.array([0.6]))[0]
-    )
+    assert np.isclose(chlorophyll_a(np.array([x]))[0], 14.039 + 86.115 * x + 194.325 * x * x)
+    assert np.isclose(chlorophyll_a(np.array([1.0]))[0], chlorophyll_a(np.array([0.6]))[0])
 
 
 def test_ndci_and_risk_classes():

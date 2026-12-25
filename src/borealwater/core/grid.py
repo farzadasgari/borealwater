@@ -69,9 +69,7 @@ class Grid:
     ) -> Grid:
         """Square grid of side ``2 * half_size`` metres centred on a lon/lat point (not snapped)."""
         x, y = Transformer.from_crs(4326, epsg, always_xy=True).transform(*lonlat)
-        return cls(
-            epsg, (x - half_size, y - half_size, x + half_size, y + half_size), res
-        )
+        return cls(epsg, (x - half_size, y - half_size, x + half_size, y + half_size), res)
 
     @property
     def shape(self) -> tuple[int, int]:
@@ -107,16 +105,12 @@ class Grid:
     def lonlat_centers(self) -> tuple[np.ndarray, np.ndarray]:
         """Longitude and latitude of every pixel centre."""
         x, y = self.xy_centers()
-        lon, lat = Transformer.from_crs(self.epsg, 4326, always_xy=True).transform(
-            x.ravel(), y.ravel()
-        )
+        lon, lat = Transformer.from_crs(self.epsg, 4326, always_xy=True).transform(x.ravel(), y.ravel())
         return np.asarray(lon).reshape(self.shape), np.asarray(lat).reshape(self.shape)
 
     def lonlat_bounds(self) -> tuple[float, float, float, float]:
         """(west, south, east, north) of the grid in degrees."""
-        return Transformer.from_crs(self.epsg, 4326, always_xy=True).transform_bounds(
-            *self.bounds
-        )
+        return Transformer.from_crs(self.epsg, 4326, always_xy=True).transform_bounds(*self.bounds)
 
     def to_projected(self, geom):
         """Lon/lat shapely geometry in the grid's CRS."""
@@ -144,6 +138,4 @@ class Grid:
 def reproject_geometry(geom, src_epsg: int, dst_epsg: int):
     """Shapely geometry transformed between two CRSs (axis order lon/lat, x/y)."""
     t = Transformer.from_crs(src_epsg, dst_epsg, always_xy=True)
-    return shapely.transform(
-        geom, lambda xy: np.column_stack(t.transform(xy[:, 0], xy[:, 1]))
-    )
+    return shapely.transform(geom, lambda xy: np.column_stack(t.transform(xy[:, 0], xy[:, 1])))

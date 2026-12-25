@@ -77,15 +77,11 @@ def list_items(tile: str, year: int, months: Iterable[int]) -> list[dict]:
         xml = http_get(f"{BUCKET}/?list-type=2&delimiter=/&prefix={prefix}").decode()
         for p in re.findall(r"<Prefix>([^<]+_L2A/)</Prefix>", xml):
             name = p.rstrip("/").split("/")[-1]
-            items.append(
-                {"tile": tile, "name": name, "url": f"{BUCKET}/{p}{name}.json"}
-            )
+            items.append({"tile": tile, "name": name, "url": f"{BUCKET}/{p}{name}.json"})
     return items
 
 
-def get_item(
-    item: dict, assets: Sequence[str], epsg: int, max_cloud: float = 100
-) -> dict | None:
+def get_item(item: dict, assets: Sequence[str], epsg: int, max_cloud: float = 100) -> dict | None:
     """Read an item's JSON and return what processing needs, or ``None`` if it cannot be used.
 
     Dropped: unreadable items (some 2017 items are incomplete), another
@@ -119,9 +115,7 @@ def get_item(
     }
 
 
-def read_window(
-    href: str, grid: Grid, resampling: Resampling = Resampling.nearest
-) -> np.ndarray:
+def read_window(href: str, grid: Grid, resampling: Resampling = Resampling.nearest) -> np.ndarray:
     """One band resampled onto ``grid`` (same CRS); cells outside the file are 0."""
     configure_gdal()
     with rasterio.open("/vsicurl/" + href) as r:
@@ -138,6 +132,4 @@ def read_window(
 
 def reflectance(href: str, grid: Grid, offset: float = 0.0) -> np.ndarray:
     """Surface reflectance of one band on ``grid`` (area-average resampling), float32."""
-    return (
-        read_window(href, grid, Resampling.average).astype(np.float32) * 1e-4 + offset
-    )
+    return read_window(href, grid, Resampling.average).astype(np.float32) * 1e-4 + offset

@@ -19,9 +19,7 @@ def test_grid_snaps_to_pixels():
 
 
 def test_reproject_roundtrip():
-    p = reproject_geometry(
-        reproject_geometry(Point(26.7, 58.4), 4326, 32635), 32635, 4326
-    )
+    p = reproject_geometry(reproject_geometry(Point(26.7, 58.4), 4326, 32635), 32635, 4326)
     assert abs(p.x - 26.7) < 1e-9 and abs(p.y - 58.4) < 1e-9
 
 

@@ -63,13 +63,9 @@ class WetlandSettings:
     half_size: float = HALF_SIZE  #: half-width of the square analysis box, metres
     cell: float = CELL  #: map-cell size, metres (a multiple of ``res``)
     max_cloud: float = MAX_CLOUD  #: skip scenes with more tile cloud (%)
-    min_clear: float = (
-        MIN_CLEAR  #: share of the site that must be clear for a scene to count
-    )
+    min_clear: float = MIN_CLEAR  #: share of the site that must be clear for a scene to count
     months: tuple[int, ...] = MONTHS  #: months that make up a "summer"
-    site_radius: float = (
-        SITE_RADIUS  #: the site patch must touch this circle around the centre, metres
-    )
+    site_radius: float = SITE_RADIUS  #: the site patch must touch this circle around the centre, metres
     buffer: float = BUFFER  #: width of the buffer ring, metres
     ref_gap: float = REF_GAP  #: minimum distance between site and reference, metres
     clear_effect: float = CLEAR_EFFECT  #: effect above this is a clear signal
@@ -140,13 +136,9 @@ class WetlandResult:
         out, meta = Path(out_dir), self.metadata
         return [
             write_json(out / "index.json", self.index),
-            write_json(
-                out / "boundaries.json", feature_collection(self.boundaries, meta)
-            ),
+            write_json(out / "boundaries.json", feature_collection(self.boundaries, meta)),
             write_json(out / "wetness.json", feature_collection(self.wetness, meta)),
-            write_json(
-                out / "open_water.json", feature_collection(self.open_water, meta)
-            ),
+            write_json(out / "open_water.json", feature_collection(self.open_water, meta)),
             write_json(
                 out / "ground_motion.json",
                 {"type": "FeatureCollection", "metadata": meta, "features": []},
@@ -177,9 +169,7 @@ def _cells(zones: dict, grid: Grid, cell: float) -> tuple[np.ndarray, list]:
     return ids, cells
 
 
-def _prepare(
-    site: WetlandSite, epsg: int, cfg: WetlandSettings | None = None
-) -> _State:
+def _prepare(site: WetlandSite, epsg: int, cfg: WetlandSettings | None = None) -> _State:
     cfg = cfg or WetlandSettings()
     grid = Grid.from_center(site.center, cfg.half_size, cfg.res, epsg)
     f = cache_dir("wetland", "worldcover") / f"{site.id}-{grid.key}.npy"
@@ -188,9 +178,7 @@ def _prepare(
     else:
         wc = worldcover(grid)
         np.save(f, wc)
-    zones = build_zones(
-        wc, cfg.res, site_radius=cfg.site_radius, buffer=cfg.buffer, ref_gap=cfg.ref_gap
-    )
+    zones = build_zones(wc, cfg.res, site_radius=cfg.site_radius, buffer=cfg.buffer, ref_gap=cfg.ref_gap)
     log.info(
         "%s: site %.0f ha, buffer %.0f ha, reference %.0f ha of open bog",
         site.id,
@@ -225,12 +213,7 @@ def _scenes(st: _State, years: Sequence[int], workers: int) -> list[dict]:
 
 def _process(item: dict, st: _State) -> dict | None:
     """Per-scene NDMI and open-water flags (cached); ``None`` if the site is not clear enough."""
-    f = (
-        cache_dir(
-            "wetland", "scenes", f"{st.site.id}-{st.grid.key}{st.cfg.scene_cache_tag()}"
-        )
-        / f"{item['id']}.npz"
-    )
+    f = cache_dir("wetland", "scenes", f"{st.site.id}-{st.grid.key}{st.cfg.scene_cache_tag()}") / f"{item['id']}.npz"
     if f.exists():
         z = np.load(f)
         return (
@@ -246,26 +229,16 @@ def _process(item: dict, st: _State) -> dict | None:
     clear = np.isin(scl, SCL_CLEAR)
     result = None
     if clear[st.zones["site"]].mean() >= st.cfg.min_clear:
-        nir, swir, green = (
-            s2.reflectance(item["href"][b], st.grid, item["offset"]) for b in ASSETS[1:]
-        )
+        nir, swir, green = (s2.reflectance(item["href"][b], st.grid, item["offset"]) for b in ASSETS[1:])
         ndmi = np.where(clear, normalized_difference(nir, swir, min_sum=0.02), np.nan)
-        ndmi = ndmi.astype(np.float16).astype(
-            np.float32
-        )  # cache precision, so reruns match the first run
+        ndmi = ndmi.astype(np.float16).astype(np.float32)  # cache precision, so reruns match the first run
         with np.errstate(invalid="ignore", divide="ignore"):
-            water = np.where(
-                clear, ((green - nir) / (green + nir) > 0).astype(np.uint8), 255
-            ).astype(np.uint8)
+            water = np.where(clear, ((green - nir) / (green + nir) > 0).astype(np.uint8), 255).astype(np.uint8)
         result = {"date": item["date"], "ndmi": ndmi, "water": water}
     if result is None:
-        np.savez_compressed(
-            f, ndmi=np.zeros(1, np.float16), water=np.zeros(1, np.uint8)
-        )
+        np.savez_compressed(f, ndmi=np.zeros(1, np.float16), water=np.zeros(1, np.uint8))
     else:
-        np.savez_compressed(
-            f, ndmi=result["ndmi"].astype(np.float16), water=result["water"]
-        )
+        np.savez_compressed(f, ndmi=result["ndmi"].astype(np.float16), water=result["water"])
     return result
 
 
@@ -318,9 +291,7 @@ def run(
         st = _prepare(site, epsg, cfg)
         items = _scenes(st, years, workers)
         with cf.ThreadPoolExecutor(workers) as ex:
-            results = [
-                r for r in ex.map(lambda it, st=st: _process(it, st), items) if r
-            ]
+            results = [r for r in ex.map(lambda it, st=st: _process(it, st), items) if r]
         st.years = summer_composites(results, years)
         log.info(
             "%s: scenes per summer %s",
@@ -361,9 +332,7 @@ def _metadata(states, before, after) -> dict:
     }
 
 
-def _summarise(
-    states, years, before, after, cfg: WetlandSettings | None = None
-) -> WetlandResult:
+def _summarise(states, years, before, after, cfg: WetlandSettings | None = None) -> WetlandResult:
     cfg = cfg or WetlandSettings()
     meta = _metadata(states, before, after)
     meta["settings"] = asdict(cfg)
@@ -403,9 +372,7 @@ def _summarise(
                     "wetness_site": zone_mean(yr["ndmi"], zones["site"]),
                     "wetness_buffer": zone_mean(yr["ndmi"], zones["buffer"]),
                     "wetness_reference": zone_mean(yr["ndmi"], zones["reference"]),
-                    "open_water_ha": round(
-                        float(((yr["water"] >= 0.5) & zones["site"]).sum() * ha), 1
-                    ),
+                    "open_water_ha": round(float(((yr["water"] >= 0.5) & zones["site"]).sum() * ha), 1),
                     "precipitation_mm": None,
                     "scenes": yr["scenes"],
                 }
@@ -413,9 +380,7 @@ def _summarise(
         index["timeseries"][s.id] = series
 
         def change(key, series=series):
-            a, b = period_mean(series, key, before, "month"), period_mean(
-                series, key, after, "month"
-            )
+            a, b = period_mean(series, key, before, "month"), period_mean(series, key, after, "month")
             return None if a is None or b is None else round(b - a, 4)
 
         d = {
@@ -433,12 +398,8 @@ def _summarise(
             else round(d["wetness_site"] - d["wetness_reference"], 4)
         )
         verdict = classify_effect(effect, cfg.clear_effect, cfg.weak_effect)
-        b_diff = yearly_differences(
-            series, "wetness_site", "wetness_reference", before, "month"
-        )
-        a_diff = yearly_differences(
-            series, "wetness_site", "wetness_reference", after, "month"
-        )
+        b_diff = yearly_differences(series, "wetness_site", "wetness_reference", before, "month")
+        a_diff = yearly_differences(series, "wetness_site", "wetness_reference", after, "month")
         unc = baci_uncertainty(b_diff, a_diff) if b_diff and a_diff else None
         index["assessments"][s.id] = {
             "wetness_change_site": d["wetness_site"],
@@ -448,9 +409,7 @@ def _summarise(
             "effect": effect,
             "egms_point_availability_pct": None,
             "status": STATUS.get(verdict),
-            "effect_ci95": (
-                None if unc is None else [round(unc.low, 4), round(unc.high, 4)]
-            ),
+            "effect_ci95": (None if unc is None else [round(unc.low, 4), round(unc.high, 4)]),
             "p_value": None if unc is None else round(unc.p_value, 3),
             "n_permutations": None if unc is None else unc.n_permutations,
         }
@@ -493,9 +452,7 @@ def _summarise(
                         },
                     )
                 )
-        result.wetness.extend(
-            _wetness_cells(st, years, before, after, d["wetness_reference"] or 0.0)
-        )
+        result.wetness.extend(_wetness_cells(st, years, before, after, d["wetness_reference"] or 0.0))
         result.open_water.extend(_new_open_water(st, before, after))
         result.layers[s.id] = {"grid": grid, "zones": zones, "years": st.years}
         a = index["assessments"][s.id]
@@ -527,9 +484,7 @@ def _wetness_cells(st: _State, years, before, after, ref_change: float) -> list[
             )
         for ci, (_, poly) in enumerate(st.cells):
             cx, cy = grid.to_projected(poly.centroid).coords[0]
-            i, j = int((grid.bounds[3] - cy) // cell), int(
-                (cx - grid.bounds[0]) // cell
-            )
+            i, j = int((grid.bounds[3] - cy) // cell), int((cx - grid.bounds[0]) // cell)
             if 0 <= i < means.shape[0] and 0 <= j < means.shape[1]:
                 vals[ci, yi] = means[i, j]
     bi = [years.index(y) for y in range(before[0], before[1] + 1) if y in years]
@@ -564,11 +519,7 @@ def _new_open_water(st: _State, before, after) -> list[dict]:
     with _quiet():
         before_w = np.nanmax(np.stack([yrs[y]["water"] for y in b_years]), axis=0)
     after_w = np.stack([yrs[y]["water"] >= 0.5 for y in a_years]).mean(axis=0)
-    new = (
-        (after_w >= 0.75)
-        & (np.nan_to_num(before_w, nan=1) < 0.2)
-        & (st.zones["site"] | st.zones["buffer"])
-    )
+    new = (after_w >= 0.75) & (np.nan_to_num(before_w, nan=1) < 0.2) & (st.zones["site"] | st.zones["buffer"])
     new = ndimage.binary_opening(new, structure=np.ones((2, 2)))
     out = []
     for geom, _ in shapes(new.astype(np.uint8), mask=new, transform=grid.transform):

@@ -57,9 +57,7 @@ def build_zones(
     }
 
 
-def zone_mean(
-    values: np.ndarray, zone: np.ndarray, min_share: float = 0.3
-) -> float | None:
+def zone_mean(values: np.ndarray, zone: np.ndarray, min_share: float = 0.3) -> float | None:
     """Mean of finite ``values`` in ``zone`` (4 decimals); ``None`` if under ``min_share`` of it is finite."""
     v = values[zone & np.isfinite(values)]
     return round(float(v.mean()), 4) if v.size > min_share * zone.sum() else None

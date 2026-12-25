@@ -35,9 +35,7 @@ def ssl_context() -> ssl.SSLContext:
     return ssl.create_default_context(cafile=ca) if ca else ssl.create_default_context()
 
 
-def http_get(
-    url: str, tries: int = 3, timeout: float = 90.0, backoff: float = 2.0
-) -> bytes:
+def http_get(url: str, tries: int = 3, timeout: float = 90.0, backoff: float = 2.0) -> bytes:
     """Download ``url`` and return its bytes, retrying with a growing pause on failure."""
     if tries < 1:
         raise ValueError("tries must be at least 1")

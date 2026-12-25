@@ -2,9 +2,9 @@ import pytest
 
 from borealwater.wetland import (
     baci_effect,
+    baci_uncertainty,
     classify_effect,
     period_mean,
-    baci_uncertainty,
     yearly_differences,
 )
 
@@ -22,9 +22,7 @@ def test_period_mean_with_years_and_dates():
 
 
 def test_baci_effect_cancels_shared_weather():
-    r = baci_effect(
-        site_before=0.20, site_after=0.28, reference_before=0.22, reference_after=0.26
-    )
+    r = baci_effect(site_before=0.20, site_after=0.28, reference_before=0.22, reference_after=0.26)
     assert r.site_change == pytest.approx(0.08)
     assert r.reference_change == pytest.approx(0.04)
     assert r.effect == pytest.approx(0.04)

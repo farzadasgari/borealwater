@@ -52,9 +52,7 @@ class BloomSettings:
     res: float = RES  #: pixel size, metres
     max_tile_cloud: float = MAX_TILE_CLOUD  #: skip scenes with more tile cloud (%)
     min_cell_valid: float = MIN_CELL_VALID  #: share of a cell that must be clear water
-    site_radius: float = (
-        SITE_RADIUS  #: cells within this distance (m) make a point site's value
-    )
+    site_radius: float = SITE_RADIUS  #: cells within this distance (m) make a point site's value
     months: tuple[int, ...] = MONTHS  #: months listed for scenes
     season_start: tuple[int, int] = (6, 2)  #: (month, day) inside the first week
     n_weeks: int = 14  #: weeks in the season
@@ -95,7 +93,9 @@ class _State:
     @property
     def cache_key(self) -> str:
         """Names the per-scene cache: area geometry, cells and the settings that change cell values."""
-        text = f"{self.geom.wkb_hex}|{self.area.cell_km}|{self.cfg.min_cell_valid}|{self.cfg.ndci_min_sum}|{self.grid.key}"
+        text = (
+            f"{self.geom.wkb_hex}|{self.area.cell_km}|{self.cfg.min_cell_valid}|{self.cfg.ndci_min_sum}|{self.grid.key}"
+        )
         return f"{self.area.id}-{hashlib.sha1(text.encode()).hexdigest()[:10]}"
 
 
@@ -131,15 +131,11 @@ class BloomResult:
                     "features": self.cells,
                 },
             ),
-            write_json(
-                out / "bathing_sites.json", feature_collection(self.sites, meta)
-            ),
+            write_json(out / "bathing_sites.json", feature_collection(self.sites, meta)),
         ]
 
 
-def season_weeks(
-    year: int, start: tuple[int, int] = (6, 2), n: int = 14
-) -> list[dt.date]:
+def season_weeks(year: int, start: tuple[int, int] = (6, 2), n: int = 14) -> list[dt.date]:
     """``n`` Mondays from the week containing ``start`` (month, day)."""
     first = dt.date(year, *start)
     first -= dt.timedelta(days=first.weekday())
@@ -150,9 +146,7 @@ def _prepare(area: BloomArea, epsg: int, cfg: BloomSettings | None = None) -> _S
     cfg = cfg or BloomSettings()
     water = reproject_geometry(area.water, 4326, epsg)
     if area.land is not None:
-        geom = water.difference(
-            reproject_geometry(area.land, 4326, epsg).buffer(area.inner_buffer)
-        )
+        geom = water.difference(reproject_geometry(area.land, 4326, epsg).buffer(area.inner_buffer))
     else:
         geom = water.buffer(-area.inner_buffer)
     grid = Grid.from_bounds(geom.bounds, cfg.res, epsg)
@@ -203,11 +197,7 @@ def _scene(item: dict, st: _State):
     f = cache_dir("bloom", "scenes", st.cache_key) / f"{item['id']}.npz"
     if f.exists():
         z = np.load(f)
-        return (
-            None
-            if z["cells"].size == 0
-            else (z["cells"], float(z["cloud"]), float(z["valid"]))
-        )
+        return None if z["cells"].size == 0 else (z["cells"], float(z["cloud"]), float(z["valid"]))
     res = _compute_scene(item, st)
     if res is None:
         np.savez(f, cells=np.zeros(0), cloud=0.0, valid=0.0)
@@ -225,12 +215,8 @@ def _compute_scene(item: dict, st: _State):
     water = (scl == SCL_WATER) & in_tile
     if not water.any():
         return np.full(len(st.cells), np.nan), cloud_pct, 0.0
-    red_dn = s2.read_window(item["href"]["red"], st.grid, Resampling.average).astype(
-        np.float32
-    )
-    re_dn = s2.read_window(
-        item["href"]["rededge1"], st.grid, Resampling.average
-    ).astype(np.float32)
+    red_dn = s2.read_window(item["href"]["red"], st.grid, Resampling.average).astype(np.float32)
+    re_dn = s2.read_window(item["href"]["rededge1"], st.grid, Resampling.average).astype(np.float32)
     x = ndci(
         re_dn * 1e-4 + item["offset"],
         red_dn * 1e-4 + item["offset"],
@@ -238,9 +224,7 @@ def _compute_scene(item: dict, st: _State):
     )
     ok = water & (red_dn > 0) & (re_dn > 0) & np.isfinite(x)
     chl = chlorophyll_a(np.where(ok, x, 0.0))
-    totals = np.bincount(
-        st.cell_index[in_tile & (st.cell_index >= 0)], minlength=len(st.cells)
-    )
+    totals = np.bincount(st.cell_index[in_tile & (st.cell_index >= 0)], minlength=len(st.cells))
     return (
         cell_medians(chl, ok, st.cell_index, totals, st.cfg.min_cell_valid),
         cloud_pct,
@@ -259,9 +243,7 @@ def _summarise_area(result: BloomResult, st: _State, weeks, per_week) -> None:
     for k, obs in enumerate(per_week):
         if obs:
             with warnings.catch_warnings():
-                warnings.simplefilter(
-                    "ignore", RuntimeWarning
-                )  # all-NaN cells stay NaN
+                warnings.simplefilter("ignore", RuntimeWarning)  # all-NaN cells stay NaN
                 weekly[k] = np.nanmedian(np.vstack([o[0] for o in obs]), axis=0)
         vals = weekly[k][np.isfinite(weekly[k])]
         ts.append(
@@ -269,9 +251,7 @@ def _summarise_area(result: BloomResult, st: _State, weeks, per_week) -> None:
                 "week": weeks[k].isoformat(),
                 "chl_mean": _r1(vals.mean()) if vals.size else None,
                 "chl_p90": _r1(np.percentile(vals, 90)) if vals.size else None,
-                "valid_pixels_pct": (
-                    round(100.0 * vals.size / len(st.cells)) if st.cells else 0
-                ),
+                "valid_pixels_pct": (round(100.0 * vals.size / len(st.cells)) if st.cells else 0),
                 "cloud_cover_pct": round(min(o[1] for o in obs)) if obs else 100,
                 "scenes": len(obs),
                 "sensor": "Sentinel-2 MSI L2A",
@@ -284,17 +264,13 @@ def _summarise_area(result: BloomResult, st: _State, weeks, per_week) -> None:
             result.cells.append(feature(ll, {"area": area.id, "chl": vals}))
     if area.site:
         p = st.grid.to_projected(Point(*area.site["lonlat"]))
-        near = [
-            i for i, c in enumerate(st.cells) if c[0].distance(p) <= st.cfg.site_radius
-        ]
+        near = [i for i, c in enumerate(st.cells) if c[0].distance(p) <= st.cfg.site_radius]
         series = []
         for k in range(len(weeks)):
             v = weekly[k, near]
             v = v[np.isfinite(v)]
             chl = _r1(v.mean()) if v.size else None
-            series.append(
-                {"week": weeks[k].isoformat(), "chl": chl, "risk": risk_class(chl)}
-            )
+            series.append({"week": weeks[k].isoformat(), "chl": chl, "risk": risk_class(chl)})
         result.sites.append(
             {
                 "type": "Feature",
@@ -345,9 +321,7 @@ def run(
         "processing_level": "Experimental indicator",
         "quality": "Uncalibrated",
         "generated_by": f"borealwater {__version__} (borealwater.bloom)",
-        "generated_at": dt.datetime.now(dt.timezone.utc)
-        .replace(microsecond=0)
-        .isoformat(),
+        "generated_at": dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat(),
         "method": "NDCI (B05, B04) to chlorophyll-a after Mishra & Mishra (2012); SCL water pixels only; weekly median per cell",
         "disclaimer": "Real Sentinel-2 observations. Chlorophyll-a is an uncalibrated estimate for relative change, "
         "not a measurement. Not bathing advice.",
@@ -366,17 +340,9 @@ def run(
         tiles = s2.mgrs_tiles(st.geom, st.grid)
         listed = [it for t in tiles for it in s2.list_items(t, year, cfg.months)]
         with cf.ThreadPoolExecutor(workers) as ex:
-            items = [
-                i
-                for i in ex.map(
-                    lambda it: s2.get_item(it, ASSETS, epsg, cfg.max_tile_cloud), listed
-                )
-                if i
-            ]
+            items = [i for i in ex.map(lambda it: s2.get_item(it, ASSETS, epsg, cfg.max_tile_cloud), listed) if i]
         items = [i for i in items if 0 <= week_of(i["datetime"].date()) < len(weeks)]
-        log.info(
-            "%s: tiles %s, %d candidate scenes", area.id, ", ".join(tiles), len(items)
-        )
+        log.info("%s: tiles %s, %d candidate scenes", area.id, ", ".join(tiles), len(items))
 
         def work(item, st=st):
             try:
