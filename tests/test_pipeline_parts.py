@@ -121,3 +121,12 @@ def test_matchup_stats_perfect_and_biased():
     s = bow.bloom.matchup_stats(a, a + 2)
     assert abs(s["bias"] - 2) < 1e-12 and abs(s["mae"] - 2) < 1e-12
     assert bow.bloom.matchup_stats([1.0, np.nan], [1.0, 2.0]) == {"n": 1}
+
+
+def test_gfm_scene_time():
+    t = bow.flood.gfm.scene_time(
+        "S1A_IW_GRDH_1SDV_20250210T042557_20250210T042622_058334_073456_ABCD"
+    )
+    assert t == dt.datetime(2025, 2, 10, 4, 25, 57)
+    with pytest.raises(ValueError):
+        bow.flood.gfm.scene_time("no-time-here")
