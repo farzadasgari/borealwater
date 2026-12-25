@@ -32,3 +32,14 @@ def test_build_zones_finds_central_bog_and_reference():
     assert z["buffer"][78, 100] and not (z["buffer"] & z["site"]).any()
     with pytest.raises(ValueError):
         bow.wetland.build_zones(np.zeros((50, 50), np.uint8), res=20, site_radius=100)
+
+
+def test_zone_mean_needs_enough_finite_pixels():
+    v = np.array([0.2, 0.4, np.nan, np.nan])
+    assert bow.wetland.zone_mean(v, np.ones(4, bool)) == pytest.approx(0.3)
+    assert (
+        bow.wetland.zone_mean(
+            np.array([0.2, np.nan, np.nan, np.nan, np.nan]), np.ones(5, bool)
+        )
+        is None
+    )
