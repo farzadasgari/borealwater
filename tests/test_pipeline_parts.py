@@ -87,3 +87,11 @@ def test_season_weeks_start_on_monday():
         and len(w) == 14
         and all(d.weekday() == 0 for d in w)
     )
+
+
+def test_presets():
+    assert [s.id for s in bow.flood.ESTONIA_SITES] == ["emajogi", "soomaa", "parnu"]
+    region = bow.flood.estonia(["emajogi"])
+    assert [s.id for s in region.sites] == ["emajogi"] and region.orbits
+    assert [s.id for s in bow.wetland.ESTONIA_SITES] == ["sirtsi", "ohepalu"]
+    assert [a.id for a in bow.bloom.estonia()] == ["peipsi", "vortsjarv", "parnu-bay"]
