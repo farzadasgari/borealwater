@@ -1,3 +1,5 @@
+import datetime as dt
+
 import numpy as np
 import pytest
 
@@ -76,3 +78,12 @@ def test_cell_medians_respect_min_valid():
     totals = np.array([4, 4])
     out = bow.bloom.cell_medians(vals, ok, idx, totals, min_valid=0.4)
     assert out[0] == 1.0 and np.isnan(out[1])
+
+
+def test_season_weeks_start_on_monday():
+    w = bow.bloom.season_weeks(2025)
+    assert (
+        w[0] == dt.date(2025, 6, 2)
+        and len(w) == 14
+        and all(d.weekday() == 0 for d in w)
+    )
