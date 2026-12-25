@@ -95,3 +95,17 @@ def test_presets():
     assert [s.id for s in region.sites] == ["emajogi"] and region.orbits
     assert [s.id for s in bow.wetland.ESTONIA_SITES] == ["sirtsi", "ohepalu"]
     assert [a.id for a in bow.bloom.estonia()] == ["peipsi", "vortsjarv", "parnu-bay"]
+
+
+def test_settings_overrides_and_cache_tags():
+    import dataclasses
+
+    f = bow.flood.FloodSettings()
+    assert f.threshold_db == -18.0 and f.min_open == 60 and f.ref_months == (7, 8)
+    assert dataclasses.replace(f, threshold_db=-19).threshold_db == -19
+    w = bow.wetland.WetlandSettings()
+    assert w.scene_cache_tag() == ""
+    assert bow.wetland.WetlandSettings(min_clear=0.7).scene_cache_tag().startswith("-")
+    assert bow.bloom.BloomSettings().n_weeks == 14
+    with pytest.raises(TypeError):
+        dataclasses.replace(f, not_a_setting=1)
