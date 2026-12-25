@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 
 import borealwater as bow
 from borealwater.core.grid import Grid
@@ -19,3 +20,15 @@ def test_frequency_cells_counts_share_of_weeks():
     seen = np.full(g.shape, 4, np.int32)
     feats = bow.flood.frequency_cells(g, excess, seen, "x")
     assert [f["properties"]["frequency_pct"] for f in feats] == [50]
+
+
+def test_build_zones_finds_central_bog_and_reference():
+    lc = np.zeros((200, 200), np.uint8)
+    lc[80:120, 80:120] = 100
+    lc[5:20, 5:20] = 90
+    z = bow.wetland.build_zones(lc, res=20, site_radius=1000, buffer=200, ref_gap=400)
+    assert z["site"][100, 100] and not z["site"][10, 10]
+    assert z["reference"][10, 10] and not z["reference"][100, 100]
+    assert z["buffer"][78, 100] and not (z["buffer"] & z["site"]).any()
+    with pytest.raises(ValueError):
+        bow.wetland.build_zones(np.zeros((50, 50), np.uint8), res=20, site_radius=100)
