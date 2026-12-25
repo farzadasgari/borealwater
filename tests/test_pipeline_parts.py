@@ -67,3 +67,12 @@ def test_summer_composites_median_and_water_share():
     assert set(c) == {2022, 2023} and c[2022]["scenes"] == 2
     assert c[2022]["ndmi"].tolist() == pytest.approx([0.2, 0.2])
     assert c[2022]["water"].tolist() == pytest.approx([0.5, 1.0])
+
+
+def test_cell_medians_respect_min_valid():
+    idx = np.array([0, 0, 0, 0, 1, 1, 1, 1, -1])
+    vals = np.arange(9, dtype=float)
+    ok = np.array([1, 1, 1, 0, 1, 0, 0, 0, 1], bool)
+    totals = np.array([4, 4])
+    out = bow.bloom.cell_medians(vals, ok, idx, totals, min_valid=0.4)
+    assert out[0] == 1.0 and np.isnan(out[1])
