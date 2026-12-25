@@ -1,4 +1,5 @@
 import datetime as dt
+import json
 
 import numpy as np
 from shapely.geometry import box
@@ -43,3 +44,42 @@ def _flood_state():
         ],
     }
     return st, [w1, dt.date(2025, 3, 3), w2]
+
+
+def test_flood_summary(monkeypatch, tmp_path):
+    st, weeks = _flood_state()
+    monkeypatch.setattr(
+        fp, "_floodplain", lambda st, ref, *a: np.ones(st.grid.shape, bool)
+    )
+    region = bow.flood.FloodRegion([st.site])
+    r = fp._summarise(
+        [st], region, weeks[0], weeks[-1], 2025, weeks, bow.flood.FloodSettings()
+    )
+    rows = {row["date"]: row for row in r.timeseries["t"]}
+    assert (
+        rows["2025-02-10"]["excess_ha"] == 8
+        and rows["2025-02-10"]["quality"] == "Low (winter)"
+    )
+    assert rows["2025-03-03"]["quality"] == "No data"
+    assert (
+        rows["2025-04-14"]["quality"] == "Ice or wind"
+        and rows["2025-04-14"]["open_ref_pct"] == 0
+    )
+    assert r.peak("t")["acquired"] == "2025-02-11"
+    assert r.metadata["scenes_used"] == 5 and r.sites[0]["reference_ha"] == round(
+        60 * 0.16
+    )
+    assert len(r.extent) == 1 and len(r.reference) == 1
+    paths = r.to_files(tmp_path)
+    assert {p.name for p in paths} == {
+        "index.json",
+        "extent.json",
+        "reference_water.json",
+        "frequency.json",
+    }
+    assert (
+        json.loads((tmp_path / "frequency.json").read_text())["metadata"][
+            "frequency_of"
+        ]
+        == "weeks with data"
+    )
