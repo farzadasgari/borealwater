@@ -43,3 +43,27 @@ def test_zone_mean_needs_enough_finite_pixels():
         )
         is None
     )
+
+
+def test_summer_composites_median_and_water_share():
+    r = [
+        {
+            "date": "2022-07-01",
+            "ndmi": np.array([0.1, np.nan]),
+            "water": np.array([1, 255], np.uint8),
+        },
+        {
+            "date": "2022-07-11",
+            "ndmi": np.array([0.3, 0.2]),
+            "water": np.array([0, 1], np.uint8),
+        },
+        {
+            "date": "2023-07-01",
+            "ndmi": np.array([0.5, 0.5]),
+            "water": np.array([0, 0], np.uint8),
+        },
+    ]
+    c = bow.wetland.summer_composites(r, [2022, 2023, 2024])
+    assert set(c) == {2022, 2023} and c[2022]["scenes"] == 2
+    assert c[2022]["ndmi"].tolist() == pytest.approx([0.2, 0.2])
+    assert c[2022]["water"].tolist() == pytest.approx([0.5, 1.0])
